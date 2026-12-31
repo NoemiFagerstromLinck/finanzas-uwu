@@ -300,6 +300,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     <section id="tab-plan" class="tab">
       <div class="block" style="margin-top:20px">
         <div class="block-head"><h2>Plan del mes</h2><span id="planMonthTag"></span></div>
+        <button class="mail-card" id="finStartBtn" style="margin:0 0 6px">
+          <span class="cat-icon">📅</span>
+          <span>
+            <b>Tu mes financiero</b>
+            <small id="finStartLabel">—</small>
+          </span>
+          <span class="chev">✏️</span>
+        </button>
         <div id="planGroups"></div>
         <button class="add-item-btn" id="addPlanItemBtn">+ Agregar gasto especial, ingreso o ahorro</button>
       </div>
@@ -418,6 +426,13 @@ function seed(){
         ]
       }
     },
+    // Cada mes financiero parte el día de pago (29) del mes anterior
+    finStarts:{
+      '2027-01':'2026-12-29', '2027-02':'2027-01-29', '2027-03':'2027-02-28',
+      '2027-04':'2027-03-29', '2027-05':'2027-04-29', '2027-06':'2027-05-29',
+      '2027-07':'2027-06-29', '2027-08':'2027-07-29', '2027-09':'2027-08-29',
+      '2027-10':'2027-09-29', '2027-11':'2027-10-29', '2027-12':'2027-11-29'
+    },
     expenses:[],
     emergencyFund:0,
     settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:''},
@@ -477,6 +492,39 @@ function monthData(key){
     add({id:'sv-default', name:'Ahorro al fondo', amount:875000, icon:'🐷'}, 'ahorro', 'template');
   }
   return items;
+}
+function parseLocalDate(str){
+  const [y, m, d] = String(str).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+function pad2(n){ return String(n).padStart(2, '0'); }
+function monthWindow(key){
+  const idx = MONTHS.indexOf(key);
+  const startStr = (state.finStarts && state.finStarts[key]) || `${key}-01`;
+  const start = parseLocalDate(startStr);
+  let endEx;
+  const nextKey = MONTHS[idx + 1];
+  const nextStr = nextKey && state.finStarts && state.finStarts[nextKey];
+  if(nextStr){
+    endEx = parseLocalDate(nextStr);
+  }else{
+    const [y, m] = key.split('-').map(Number);
+    endEx = new Date(y, m, 1);
+  }
+  if(endEx <= start){
+    const [y, m] = key.split('-').map(Number);
+    endEx = new Date(y, m, 1);
+  }
+  return {start, endEx};
+}
+function fmtDayMonth(d){
+  return d.toLocaleDateString('es-CL', {day:'numeric', month:'short'}).replace('.', '');
+}
+function inMonthWindow(dateStr, key){
+  const win = monthWindow(key);
+  const d = new Date(dateStr);
+  if(isNaN(d.getTime())) return false;
+  return d >= win.start && d < win.endEx;
 }
 function monthExpenses(key){
   return state.expenses.filter(e => e.month === key).sort((a,b) => b.ts - a.ts);
@@ -582,6 +630,9 @@ function renderResumen(){
 function renderPlan(){
   const items = monthData(currentMonth);
   $('#planMonthTag').textContent = monthLabel(currentMonth);
+  const win = monthWindow(currentMonth);
+  const endDay = new Date(win.endEx.getTime() - 86400000);
+  $('#finStartLabel').textContent = `Del ${fmtDayMonth(win.start)} al ${fmtDayMonth(endDay)} · toca para cambiar`;
   const kinds = ['ingreso','fijo','variable','especial','ahorro'];
   let html = '';
   kinds.forEach(kind => {
@@ -683,7 +734,7 @@ function openExpenseSheet(prefill){
     const category = cat === '__other' ? 'Otros' : cat;
     const icon = found ? found.icon : '💸';
     // guardamos el icono en el gasto para que no se pierda aunque cambie el plan
-    state.expenses.push({id:uid(), month:currentMonth, category, icon, amount, note:(fd.get('note') || '').trim(), ts:Date.now()});
+    state.expenses.push({id:uid(), month:currentMonth, category, icon, amount, note:(fd.get('note') || '').trim(), ts: prefill.ts || Date.now()});
     if(prefill.mailId){
       state.importedMails = state.importedMails || [];
       if(!state.importedMails.includes(prefill.mailId)){
@@ -841,8 +892,9 @@ function maybeNotify(){
   }
 }
 
-/* ============ correo (Apps Script de Gmail) ============ */
+/* ============ correo (Google / Apps Script) ============ */
 let lastMailPayments = [];
+let mailShowAll = false;
 
 function mailConfigured(){ return !!(state.settings.mailUrl && state.settings.mailToken); }
 
@@ -1121,6 +1173,7 @@ async function fetchGmailPayments(){
     });
     payments.sort((a, b) => b.date.localeCompare(a.date));
     lastMailPayments = payments;
+    mailShowAll = false;
     renderMailList();
   }catch(err){
     mailError((err && err.message) || String(err));
@@ -1135,6 +1188,7 @@ async function loadMailPayments(){
     const data = await jsonpGet(base, 25000);
     if(!data || !data.ok) throw new Error((data && data.error) ? data.error : 'Respuesta inválida');
     lastMailPayments = Array.isArray(data.payments) ? data.payments : [];
+    mailShowAll = false;
     renderMailList();
   }catch(err){
     mailError('Revisa que la URL y el token del Apps Script estén bien, y que esté implementado como aplicación web con acceso «Cualquier persona». Detalle: ' + String((err && err.message) || err));
@@ -1144,11 +1198,19 @@ async function loadMailPayments(){
 function renderMailList(){
   const st = $('#sheetTitle');
   if(st) st.textContent = 'Pagos desde tu correo';
-  const ready = lastMailPayments.filter(p => Number(p.amount) > 0);
+  const allReady = lastMailPayments.filter(p => Number(p.amount) > 0);
+  const win = monthWindow(currentMonth);
+  const endDay = new Date(win.endEx.getTime() - 86400000);
+  const inWindow = allReady.filter(p => inMonthWindow(p.date, currentMonth));
+  const ready = mailShowAll ? allReady : inWindow;
   const imported = new Set(state.importedMails || []);
-  let html = `<p class="hint">Estos son los pagos que encontré en tu Gmail (últimos 45 días). Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`;
+  let html = mailShowAll
+    ? `<p class="hint">Mostrando <b>todos</b> los pagos encontrados en los últimos 45 días. Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`
+    : `<p class="hint">Pagos de tu mes financiero (<b>${fmtDayMonth(win.start)} → ${fmtDayMonth(endDay)}</b>). Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`;
   if(!ready.length){
-    html += `<div class="empty" style="margin-top:14px">No encontré pagos con monto en esos correos. Si sabes que llegaron, revisa el filtro del Apps Script o cuéntame cómo se ven.</div>`;
+    html += allReady.length
+      ? `<div class="empty" style="margin-top:14px">Encontré ${allReady.length} pagos, pero ninguno cae entre el ${fmtDayMonth(win.start)} y el ${fmtDayMonth(endDay)}. Puedes cambiar el inicio del mes en <b>Plan → Tu mes financiero</b> o ver todos los recientes abajo.</div>`
+      : `<div class="empty" style="margin-top:14px">No encontré pagos con monto en esos correos. Si sabes que llegaron, cuéntame cómo se ven.</div>`;
   }else{
     html += `<div id="mailList">` + ready.map((p, idx) => {
       const done = imported.has(p.id);
@@ -1168,20 +1230,63 @@ function renderMailList(){
       </div>`;
     }).join('') + `</div>`;
   }
-  html += `<button class="btn btn-ghost" id="mailSettingsBtn" style="margin-top:16px">Cambiar método de conexión</button>`;
+  if(!mailShowAll && allReady.length > inWindow.length){
+    html += `<button class="btn btn-ghost" id="mailShowAllBtn" style="margin-top:10px">Ver todos los recientes (${allReady.length})</button>`;
+  }else if(mailShowAll && allReady.length > inWindow.length){
+    html += `<button class="btn btn-ghost" id="mailShowAllBtn" style="margin-top:10px">Ver solo los de este mes (${inWindow.length})</button>`;
+  }
+  html += `<button class="btn btn-ghost" id="mailSettingsBtn" style="margin-top:10px">Cambiar método de conexión</button>`;
   $('#sheetBody').innerHTML = html;
   const btnCfg = $('#mailSettingsBtn');
   if(btnCfg) btnCfg.addEventListener('click', openMailConnectSheet);
+  const btnAll = $('#mailShowAllBtn');
+  if(btnAll) btnAll.addEventListener('click', () => { mailShowAll = !mailShowAll; renderMailList(); });
   $$('#mailList [data-mail]').forEach(b => b.addEventListener('click', () => {
     const p = ready[Number(b.dataset.mail)];
     if(!p) return;
+    const ts = Date.parse(p.date);
     closeSheet();
     openExpenseSheet({
       amount: Number(p.amount),
       note: (p.merchant || p.subject || 'Pago BancoEstado').slice(0, 80),
-      mailId: p.id
+      mailId: p.id,
+      ts: isNaN(ts) ? undefined : ts
     });
   }));
+}
+
+function openFinStartSheet(){
+  const key = currentMonth;
+  const cur = (state.finStarts && state.finStarts[key]) || `${key}-01`;
+  openSheet('Inicio del mes financiero', `
+    <p class="hint">Los gastos y pagos del correo desde esta fecha se cuentan en <b>${monthLabel(key)}</b>. Si tu sueldo llega el 29, tu mes parte el 29 del mes anterior.</p>
+    <form id="finStartForm">
+      <div class="field"><label for="finStartInput">Empieza el</label><input id="finStartInput" type="date" value="${cur}" required></div>
+      <div class="field"><label style="display:flex;align-items:center;gap:8px;margin-top:4px"><input type="checkbox" id="finStartApply" checked style="width:auto"> Aplicar el mismo día a los meses siguientes</label></div>
+      <button class="btn btn-primary" type="submit">Guardar</button>
+    </form>`);
+  $('#finStartForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const val = $('#finStartInput').value;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(val)){ toast('Elige una fecha válida'); return; }
+    state.finStarts = state.finStarts || {};
+    state.finStarts[key] = val;
+    if($('#finStartApply').checked){
+      const day = Number(val.split('-')[2]);
+      const idx = MONTHS.indexOf(key);
+      for(let i = idx + 1; i < MONTHS.length; i++){
+        const k = MONTHS[i];
+        const [y, m] = k.split('-').map(Number);
+        const prevDays = new Date(y, m - 1, 0).getDate();
+        const dd = Math.min(day, prevDays);
+        const pm = m === 1 ? 12 : m - 1;
+        const py = m === 1 ? y - 1 : y;
+        state.finStarts[k] = `${py}-${pad2(pm)}-${pad2(dd)}`;
+      }
+    }
+    save(); closeSheet(); renderAll();
+    toast('Mes financiero actualizado 📅');
+  });
 }
 
 function openMailSettingsSheet(){
@@ -1222,6 +1327,7 @@ $$('.bottom-nav button').forEach(b => b.addEventListener('click', () => {
 $('#addExpenseBtn').addEventListener('click', () => openExpenseSheet());
 $('#addIncomeBtn').addEventListener('click', () => openAddPlanSheet('ingreso'));
 $('#mailBtn').addEventListener('click', openMailSheet);
+$('#finStartBtn').addEventListener('click', openFinStartSheet);
 $('#addPlanItemBtn').addEventListener('click', () => openAddPlanSheet('especial'));
 $('#bellBtn').addEventListener('click', openReminderSheet);
 $('#sheetClose').addEventListener('click', closeSheet);
