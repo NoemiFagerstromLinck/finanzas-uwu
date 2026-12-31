@@ -526,8 +526,8 @@ function seed(){
       {id:'gl-gym', name:'Gym para Mille y yo', icon:'🏋️', target:100000, saved:0, dueMonth:'', done:false, note:'~$100.000 al mes entre los dos. Cuando empiecen, lo pasamos a gasto fijo del plan.'},
       {id:'gl-arriendo', name:'Arriendo nuevo (garantía + comisión)', icon:'🔑', target:1125000, saved:0, dueMonth:'', done:false, note:'Arriendo $450.000 + mes de garantía $450.000 + comisión $225.000 (aprox, 50%). Ajusta los montos a tu caso.'}
     ],
-    // Cada cuántos meses se paga un gasto fijo (ej: luz cada 2 meses desde enero, gas desde marzo)
-    billing:{'fx-3':{every:2, start:'2027-01'}, 'fx-9':{every:2, start:'2027-03'}},
+    // Cada cuántos meses se paga un gasto fijo (ej: luz y gas cada 2 meses desde enero)
+    billing:{'fx-3':{every:2, start:'2027-01'}, 'fx-9':{every:2, start:'2027-01'}},
     emergencyFund:0,
     settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, lastOffersSync:0, autoSync:true, billingDefaultDone:true},
     importedMails:[],
@@ -580,10 +580,23 @@ function ensureBilling(st){
       changed = true;
     }
     if(!st.billing[gas.id]){
-      st.billing[gas.id] = {every:2, start:'2027-03'};
+      st.billing[gas.id] = {every:2, start:'2027-01'};
       changed = true;
     }
     st.settings.gasBillDone = true;
+    changed = true;
+  }
+  if(!st.settings.gasJanDone){
+    // El gas sí va en enero 2027 y después salta a marzo, mayo, julio...
+    const gas = (st.fixed || []).find(f => /\bgas\b/i.test(String(f.name || '')));
+    if(gas){
+      st.billing[gas.id] = st.billing[gas.id] || {every:2, start:'2027-01'};
+      if(st.billing[gas.id].every === 2 && st.billing[gas.id].start === '2027-03'){
+        st.billing[gas.id].start = '2027-01';
+        changed = true;
+      }
+    }
+    st.settings.gasJanDone = true;
     changed = true;
   }
   return changed;
