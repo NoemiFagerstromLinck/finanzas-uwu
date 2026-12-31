@@ -91,33 +91,51 @@ function parsearPago_(subject, body) {
     .map(function(l) { return l.replace(/\s+/g, ' ').trim(); })
     .filter(Boolean);
 
-  // montos tipo "$12.345", "$ 12.345" o "CLP 12345"
-  const amountRe = /(?:\$\s*|CLP\s*)([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{3,})/;
+  // montos tipo "$12.345", "CLP 12345", "12345 CLP" o "Monto: 12.345"
+  const symbolRe = /(?:\$\s*|CLP\s*)([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{3,})(?:,[0-9]{1,2})?/;
+  const suffixRe = /([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{3,})(?:,[0-9]{1,2})?\s*(?:CLP|pesos)/i;
+  const plainRe = /([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{3,})(?:,[0-9]{1,2})?/;
+  const kwRe = /monto|total|valor|importe|pagad|pago|transfer|compra|cargo|consumo|debit|abono/;
   let best = null;
 
-  lines.forEach(function(line, idx) {
-    const m = line.match(amountRe);
-    if (!m) return;
-    const val = Number(m[1].replace(/\./g, ''));
+  function consider(val, score) {
     if (!val || val < 500) return;
+    if (!best || score > best.score || (score === best.score && val > best.val)) {
+      best = {val: val, score: score};
+    }
+  }
 
+  lines.forEach(function(line, idx) {
     const low = line.toLowerCase();
     const prev = (lines[idx - 1] || '').toLowerCase();
     const ctx = prev + ' ' + low;
-    let score = 0;
-    if (/monto|total|valor|importe|pagad|pago|transfer|compra|cargo|consumo|debit|abono/.test(ctx)) score += 3;
-    if (/saldo/.test(low)) score -= 4;
-    if (/monto|total|valor|importe/.test(prev) || /monto|total|valor|importe/.test(low)) score += 2;
-    if (/disponible|cupo/.test(low)) score -= 2;
+    const saldoPenalty = /saldo/.test(low) ? -4 : 0;
 
-    if (!best || score > best.score || (score === best.score && val > best.val)) {
-      best = {val: val, score: score};
+    let m = line.match(symbolRe) || line.match(suffixRe);
+    if (m) {
+      const val = Number(m[1].replace(/\./g, ''));
+      let score = 3 + saldoPenalty;
+      if (/monto|total|valor|importe/.test(ctx)) score += 2;
+      if (/disponible|cupo/.test(low)) score -= 2;
+      consider(val, score);
+      return;
+    }
+
+    if (kwRe.test(ctx)) {
+      m = line.match(plainRe);
+      if (m) {
+        const val = Number(m[1].replace(/\./g, ''));
+        let score = 1 + saldoPenalty;
+        if (/monto|total|valor|importe/.test(ctx)) score += 2;
+        if (/disponible|cupo|cuota|d[ií]as?|hora/.test(low)) score -= 2;
+        consider(val, score);
+      }
     }
   });
 
   let amount = best ? best.val : null;
   if (!amount) {
-    const ms = String(subject || '').match(amountRe);
+    const ms = String(subject || '').match(symbolRe) || String(subject || '').match(suffixRe);
     if (ms) {
       const v = Number(ms[1].replace(/\./g, ''));
       if (v >= 500) amount = v;
