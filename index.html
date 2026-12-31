@@ -1978,8 +1978,18 @@ function renderOffersSheet(){
   if(!offers.length) html += `<button class="btn btn-ghost" id="offersRefreshBtn" style="margin-top:10px">Actualizar ofertas ahora</button>`;
   html += `<button class="btn btn-ghost" id="offersSettingsBtn" style="margin-top:10px">Cambiar método de conexión</button>`;
   body.innerHTML = html;
+  const refreshOffers = () => {
+    const tok = loadStoredGoogleToken();
+    if(tok){ openOffersSheet(); return; }
+    if(state.settings.googleConnected || state.settings.googleEmail || state.settings.mailMethod === 'google'){
+      toast('Reconectando con Google para buscar ofertas…');
+      connectGoogle();
+      return;
+    }
+    toast('Primero conecta tu correo en «Pagos desde tu correo»');
+  };
   const rf = $('#offersRefreshBtn');
-  if(rf) rf.addEventListener('click', openOffersSheet);
+  if(rf) rf.addEventListener('click', refreshOffers);
   const cfg = $('#offersSettingsBtn');
   if(cfg) cfg.addEventListener('click', openMailConnectSheet);
 }
