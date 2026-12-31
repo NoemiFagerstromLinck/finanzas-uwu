@@ -691,6 +691,9 @@ function adjustFixedActualAmount(fixedId, monthKey, paidAmount){
   const every = b ? b.every : 1;
   const baseMonthly = Math.max(1, Math.round(amt / every));
   const oldBase = Number(f.amount) || 0;
+  // Si el pago es mucho más alto que la referencia (ej: 2 meses juntos o un pago combinado),
+  // no adivinamos: mejor dejarlo en "Pagos por clasificar" o editarlo a mano.
+  if(oldBase > 0 && baseMonthly > oldBase * 1.6) return false;
   let changed = false;
   if(oldBase !== baseMonthly){
     // Congelamos los meses anteriores para que un pago nuevo no cambie lo que ya pasó
@@ -729,50 +732,127 @@ function learnFixedFromExpense(category, amount, monthKey, isSplit){
   }
   return adjustFixedActualAmount(f.id, monthKey, amount);
 }
-// Migración: nuevos montos conocidos (agua $25.000, luz $114.400 bimestral) y ajuste con lo ya pagado (Claro, Wom...)
+// Deja un gasto automático mal pescado de vuelta en "Pagos por clasificar" para que ella decida
+function revertAutoExpenseToPending(exp){
+  if(!exp || !exp.mailId) return false;
+  state.pendingMails = Array.isArray(state.pendingMails) ? state.pendingMails : [];
+  const pendingIds = new Set(state.pendingMails.map(x => x.id));
+  if(!pendingIds.has(exp.mailId)){
+    const month = exp.month || (exp.ts ? monthKeyOfDate(exp.ts) : MONTHS[0]);
+    state.pendingMails.push({
+      id: exp.mailId,
+      month: MONTHS.includes(month) ? month : MONTHS[0],
+      date: new Date(Number(exp.ts) || Date.now()).toISOString(),
+      subject: exp.note || 'Pago BancoEstado',
+      merchant: '',
+      amount: Number(exp.amount) || 0,
+      type: 'Pago'
+    });
+  }
+  state.importedMails = (state.importedMails || []).filter(id => id !== exp.mailId);
+  return true;
+}
+function monthKeyOfDate(ts){
+  const d = new Date(Number(ts) || Date.now());
+  const k = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  return MONTHS.includes(k) ? k : MONTHS[0];
+}
+// Migración: nuevos montos conocidos (agua $25.000, luz $114.400 bimestral), arreglo de montos inflados
+// (arriendo $900.000 / agua $139.400) y ajuste con lo ya pagado (Claro, Wom...)
 function migrateFixedAmounts(){
   let changed = false;
   state.settings = state.settings || {};
+  const agua = (state.fixed || []).find(f => /agua/i.test(String(f.name || '')));
+  const luz = (state.fixed || []).find(f => /luz/i.test(String(f.name || '')));
+  const arriendo = (state.fixed || []).find(f => /arriendo/i.test(String(f.name || '')));
   if(!state.settings.amountsV2Done){
-    const agua = (state.fixed || []).find(f => /agua/i.test(String(f.name || '')));
     if(agua && Number(agua.amount) === 30000){ agua.amount = 25000; changed = true; }
-    const luz = (state.fixed || []).find(f => /luz/i.test(String(f.name || '')));
     if(luz && Number(luz.amount) === 75000){ luz.amount = 57200; changed = true; }
     state.settings.amountsV2Done = true;
     changed = true;
   }
-  const latestByItem = {};
-  const paidByItemMonth = {};
-  (state.expenses || []).forEach(e => {
-    if(!e || !e.month || !MONTHS.includes(e.month)) return;
-    if(!(e.auto || e.mailId)) return;
-    const f = (state.fixed || []).find(x => x.name === e.category);
-    if(!f) return;
-    const amt = Math.round(Number(e.amount) || 0);
-    if(amt <= 0) return;
-    paidByItemMonth[f.id] = paidByItemMonth[f.id] || {};
-    if(!paidByItemMonth[f.id][e.month] || amt > paidByItemMonth[f.id][e.month]) paidByItemMonth[f.id][e.month] = amt;
-    const ts = Number(e.ts) || 0;
-    const prev = latestByItem[f.id];
-    if(!prev || e.month > prev.month || (e.month === prev.month && ts >= prev.ts)) latestByItem[f.id] = {month:e.month, ts, amount:amt};
-  });
-  Object.keys(latestByItem).forEach(id => {
-    const f = (state.fixed || []).find(x => x.id === id);
-    if(!f) return;
-    const b = billingOf(f.id);
-    const every = b ? b.every : 1;
-    const baseMonthly = Math.max(1, Math.round(latestByItem[id].amount / every));
-    if(Number(f.amount) !== baseMonthly){ f.amount = baseMonthly; changed = true; }
-  });
-  Object.keys(paidByItemMonth).forEach(id => {
-    Object.keys(paidByItemMonth[id]).forEach(mk => {
-      const amt = Math.round(Number(paidByItemMonth[id][mk]) || 0);
-      if(amt <= 0) return;
-      state.months[mk] = state.months[mk] || {};
-      state.months[mk].overrides = state.months[mk].overrides || {};
-      if(Number(state.months[mk].overrides[id]) !== amt){ state.months[mk].overrides[id] = amt; changed = true; }
+  // Reparación: el arriendo vuelve a $450.000 mensual y el agua a $25.000 (se habían inflado con pagos combinados)
+  if(!state.settings.amountsV3Done){
+    if(arriendo){
+      if(state.billing && state.billing[arriendo.id]){ delete state.billing[arriendo.id]; changed = true; }
+      if(Number(arriendo.amount) > 700000){ arriendo.amount = 450000; changed = true; }
+      MONTHS.forEach(k => {
+        const ov = state.months[k] && state.months[k].overrides;
+        if(ov && ov[arriendo.id] !== undefined && Number(ov[arriendo.id]) > 700000){ delete ov[arriendo.id]; changed = true; }
+      });
+    }
+    if(agua){
+      if(Number(agua.amount) > 60000){ agua.amount = 25000; changed = true; }
+      MONTHS.forEach(k => {
+        const ov = state.months[k] && state.months[k].overrides;
+        if(ov && ov[agua.id] !== undefined && Number(ov[agua.id]) > 60000){ delete ov[agua.id]; changed = true; }
+      });
+    }
+    state.settings.amountsV3Done = true;
+    changed = true;
+  }
+  // Devolver a "Pagos por clasificar" los gastos automáticos inflados (agua $139.400, arriendo $900.000)
+  if(!state.settings.misMatchedRollbackDone){
+    const keep = [];
+    (state.expenses || []).forEach(e => {
+      const bigArriendo = e && e.auto && e.mailId && /arriendo/i.test(e.category || '') && Number(e.amount) > 700000;
+      const bigAgua = e && e.auto && e.mailId && /agua/i.test(e.category || '') && Number(e.amount) > 60000 && Number(e.amount) >= 90000;
+      if(bigArriendo || bigAgua){
+        revertAutoExpenseToPending(e);
+        changed = true;
+        return;
+      }
+      keep.push(e);
     });
-  });
+    state.expenses = keep;
+    state.settings.misMatchedRollbackDone = true;
+    changed = true;
+  }
+  // Una sola vez: aprender montos reales de pagos antiguos (Claro, Wom...) sin tocar pagos inflados
+  if(!state.settings.amountsV2LearnDone){
+    const latestByItem = {};
+    const paidByItemMonth = {};
+    (state.expenses || []).forEach(e => {
+      if(!e || !e.month || !MONTHS.includes(e.month)) return;
+      if(!(e.auto || e.mailId)) return;
+      const f = (state.fixed || []).find(x => x.name === e.category);
+      if(!f) return;
+      const amt = Math.round(Number(e.amount) || 0);
+      if(amt <= 0) return;
+      paidByItemMonth[f.id] = paidByItemMonth[f.id] || {};
+      if(!paidByItemMonth[f.id][e.month] || amt > paidByItemMonth[f.id][e.month]) paidByItemMonth[f.id][e.month] = amt;
+      const ts = Number(e.ts) || 0;
+      const prev = latestByItem[f.id];
+      if(!prev || e.month > prev.month || (e.month === prev.month && ts >= prev.ts)) latestByItem[f.id] = {month:e.month, ts, amount:amt};
+    });
+    Object.keys(latestByItem).forEach(id => {
+      const f = (state.fixed || []).find(x => x.id === id);
+      if(!f) return;
+      const b = billingOf(f.id);
+      const every = b ? b.every : 1;
+      const baseMonthly = Math.max(1, Math.round(latestByItem[id].amount / every));
+      const oldBase = Number(f.amount) || 0;
+      if(oldBase > 0 && baseMonthly > oldBase * 1.6) return; // pago inflado: no adivinar
+      if(oldBase !== baseMonthly){ f.amount = baseMonthly; changed = true; }
+    });
+    Object.keys(paidByItemMonth).forEach(id => {
+      const f = (state.fixed || []).find(x => x.id === id);
+      if(!f) return;
+      const b = billingOf(f.id);
+      const every = b ? b.every : 1;
+      const expected = Number(f.amount) * every;
+      Object.keys(paidByItemMonth[id]).forEach(mk => {
+        const amt = Math.round(Number(paidByItemMonth[id][mk]) || 0);
+        if(amt <= 0) return;
+        if(expected > 0 && amt > expected * 1.6) return; // pago inflado: no ensuciar el mes
+        state.months[mk] = state.months[mk] || {};
+        state.months[mk].overrides = state.months[mk].overrides || {};
+        if(Number(state.months[mk].overrides[id]) !== amt){ state.months[mk].overrides[id] = amt; changed = true; }
+      });
+    });
+    state.settings.amountsV2LearnDone = true;
+    changed = true;
+  }
   return changed;
 }
 function monthSkipped(key){
@@ -1915,6 +1995,34 @@ const AUTO_GROUPS = [
   {name:'Transferencias / envíos', icon:'🔁', kws:['transferencia','envio','giro']},
   {name:'Hormiguitas / varios', icon:'🐜', kws:[]}
 ];
+// Busca si un pago calza INEQUÍVOCAMENTE con un gasto fijo/especial del plan.
+// Si hay dudas (2 grupos posibles, monto muy distinto, o solo aparece en el cuerpo del correo),
+// devuelve null y el pago queda en "Pagos por clasificar" para que ella decida.
+function findAutoMatch(p, candidates, monthExps){
+  const smHay = ' ' + mailNorm([p.subject, p.merchant].filter(Boolean).join(' ')) + ' ';
+  const bodyHay = ' ' + mailNorm(p.hay || '') + ' ';
+  const amount = Number(p.amount) || 0;
+  const hits = [];
+  candidates.forEach(it => {
+    if(monthExps.some(e => e.category === it.name && (e.auto || e.mailId))) return;
+    const kws = itemKeywords(it.name);
+    const smHit = kws.some(kw => smHay.includes(' ' + kw + ' '));
+    const bodyHit = kws.some(kw => bodyHay.includes(' ' + kw + ' '));
+    if(smHit || bodyHit) hits.push({it, smHit, bodyHit});
+  });
+  if(hits.length !== 1) return null; // ninguno o varios grupos posibles: preguntar
+  const hit = hits[0];
+  if(!hit.smHit) return null; // solo aparece en el cuerpo: puede ser cualquier cosa
+  const expected = Number(hit.it.amount) || 0;
+  if(expected > 0 && amount > 0){
+    const ratio = amount / expected;
+    const isTransfer = String(p.type || '') === 'Transferencia';
+    const lo = isTransfer ? 0.85 : 0.65;
+    const hi = isTransfer ? 1.15 : 1.40;
+    if(ratio < lo || ratio > hi) return null; // monto muy distinto: preguntar
+  }
+  return hit.it;
+}
 function autoMatchPayments(payments){
   const result = {marked:[], pendingAdded:0};
   if(!Array.isArray(payments) || !payments.length) return result;
@@ -1922,7 +2030,7 @@ function autoMatchPayments(payments){
   const dismissed = dismissedIdSet();
   const pendingIds = new Set((state.pendingMails || []).map(x => x.id));
   const expenseMailIds = new Set((state.expenses || []).map(e => e.mailId).filter(Boolean));
-  const skippedCands = monthSkipped(currentMonth).map(s => ({id:s.id, name:s.name, icon:s.icon, kind:'fijo'}));
+  const skippedCands = monthSkipped(currentMonth).map(s => ({id:s.id, name:s.name, icon:s.icon, kind:'fijo', amount:s.fullAmount}));
   const candidates = outflowItems().filter(i => (i.kind === 'fijo' || i.kind === 'especial') && Number(i.amount) > 0).concat(skippedCands);
   const monthExps = state.expenses.filter(e => e.month === currentMonth);
   state.pendingMails = Array.isArray(state.pendingMails) ? state.pendingMails : [];
@@ -1933,13 +2041,9 @@ function autoMatchPayments(payments){
     const hay = ' ' + mailNorm([p.subject, p.merchant, p.hay].filter(Boolean).join(' ')) + ' ';
     if(hay.trim().length < 3) return;
     const ts = Date.parse(p.date);
-    const note = (p.merchant || p.subject || 'Pago BancoEstado').slice(0,80);
-    // Solo los gastos fijos/especiales del plan se tachan solos.
-    // Todo lo demás queda pendiente para que la dueña elija grupo y notita.
-    const match = candidates.find(it => {
-      if(monthExps.some(e => e.category === it.name && (e.auto || e.mailId))) return false;
-      return itemKeywords(it.name).some(kw => hay.includes(' ' + kw + ' '));
-    });
+    // Solo los gastos fijos/especiales del plan se tachan solos, y solo si estoy segura.
+    // Todo lo dudoso o distinto queda pendiente para que la dueña elija grupo y notita.
+    const match = findAutoMatch(p, candidates, monthExps);
     if(match){
       const exp = {
         id: uid(), month: currentMonth, category: match.name, icon: match.icon,
@@ -2300,7 +2404,7 @@ function renderMailList(){
   let html = mailShowAll
     ? `<p class="hint">Mostrando <b>todos</b> los pagos encontrados en los últimos 45 días.</p>`
     : `<p class="hint">Pagos de tu mes financiero (<b>${fmtDayMonth(win.start)} → ${fmtDayMonth(endDay)}</b>).</p>`;
-  html += `<p class="hint" style="margin-top:4px">Si un pago calza con un gasto fijo o especial de tu plan (ej: Claro), lo anoto y lo tacho solo ✓. Los demás quedan en <b>Pagos por clasificar</b> para que tú elijas el grupo y les pongas una notita.</p>`;
+  html += `<p class="hint" style="margin-top:4px">Si un pago calza clarito con un gasto fijo o especial de tu plan (mismo nombre y monto parecido), lo anoto y lo tacho solo ✓. Si hay dudas (ej: un pago que puede ser de 2 cosas o de un monto muy distinto), queda en <b>Pagos por clasificar</b> para que tú elijas el grupo o lo dividas.</p>`;
   if(!ready.length){
     html += allReady.length
       ? `<div class="empty" style="margin-top:14px">Encontré ${allReady.length} pagos, pero ninguno cae entre el ${fmtDayMonth(win.start)} y el ${fmtDayMonth(endDay)}. Puedes cambiar el inicio del mes en <b>Plan → Tu mes financiero</b> o ver todos los recientes abajo.</div>`
