@@ -159,6 +159,42 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .plan-row.paid .cat-icon{filter:grayscale(.35);opacity:.8}
 .plan-row.skipped{opacity:.72}
 .plan-row.skipped.paid{opacity:1}
+/* ofertas del correo */
+.offer-card{padding:13px 14px;background:var(--surface);border-radius:18px;margin-bottom:9px}
+.offer-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.offer-head b{font-size:13.5px;line-height:1.3}
+.offer-date{font-size:11px;color:var(--muted);white-space:nowrap}
+.offer-snip{margin:7px 0 10px;font-size:12.5px;color:var(--muted);line-height:1.45}
+.offer-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.offer-hints{font-size:11.5px;font-weight:700;color:#146B50;background:var(--mint-soft);border-radius:99px;padding:5px 10px}
+.offer-link{font-size:12px;font-weight:700;color:var(--berry);text-decoration:none}
+/* metas y pendientes */
+.goal-sum{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.goal-sum > div{background:var(--surface);border-radius:18px;padding:13px 14px}
+.goal-sum span{display:block;font-size:11.5px;color:var(--muted);line-height:1.3}
+.goal-sum strong{display:block;font-family:'Fraunces',Georgia,serif;font-size:22px;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums}
+.goal-card{padding:14px;background:var(--surface);border-radius:20px;margin-bottom:9px}
+.goal-card.done{opacity:.72}
+.goal-top{display:flex;align-items:flex-start;gap:11px}
+.goal-top .cat-icon{width:38px;height:38px;border-radius:12px;font-size:17px;flex:none}
+.goal-top .info{flex:1;min-width:0}
+.goal-name{display:block;font-weight:700;font-size:14px;line-height:1.25}
+.goal-note{display:block;font-size:11.5px;color:var(--muted);line-height:1.4;margin-top:2px}
+.goal-amt{font-weight:700;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.goal-amt small{display:block;font-size:10.5px;color:var(--muted);font-weight:600}
+.goal-bar{height:8px;border-radius:99px;background:#EFE7F3;overflow:hidden;margin:10px 0 6px}
+.goal-bar > div{height:100%;border-radius:99px;background:var(--mint)}
+.goal-card.done .goal-bar > div{background:var(--butter)}
+.goal-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.goal-meta b{color:var(--ink)}
+.goal-plan{margin-top:5px;font-size:12px;font-weight:700;color:var(--berry)}
+.goal-actions{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap}
+.goal-actions .chip{padding:7px 12px;font-size:12px}
+.goal-actions .chip.done{background:var(--mint-soft);border-color:transparent;color:#146B50}
+.goal-actions .chip.quiet{color:var(--muted)}
+.split-box{margin-top:12px;padding:12px 13px;border-radius:16px;background:var(--lav)}
+.split-box .field:first-child{margin-top:0}
+.split-preview{margin:9px 2px 0;font-size:12px;font-weight:700;color:var(--ink);line-height:1.45}
 .group-card{display:flex;align-items:center;gap:11px;padding:11px 12px;background:var(--surface);border-radius:16px;margin-bottom:7px}
 .group-card .cat-icon{width:36px;height:36px;border-radius:11px;font-size:16px}
 .group-card .info{flex:1;min-width:0}
@@ -204,7 +240,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);
   width:calc(100% - 28px);max-width:532px;background:rgba(255,255,255,.94);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border:1px solid var(--line);border-radius:24px;padding:6px;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;
+  border:1px solid var(--line);border-radius:24px;padding:6px;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;
   box-shadow:0 18px 40px -22px rgba(43,27,51,.4);z-index:20;
 }
 .bottom-nav button{border:none;background:transparent;border-radius:18px;padding:8px 4px 7px;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11.5px;font-weight:700;color:var(--muted)}
@@ -298,6 +334,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
         <span class="chev">›</span>
       </button>
 
+      <button class="mail-card" id="offersBtn" style="margin-top:8px">
+        <span class="cat-icon">🏷️</span>
+        <span>
+          <b>Ofertas del correo</b>
+          <small id="offersSub">Busco ofertas de BancoEstado que te sirvan para tus gastos</small>
+        </span>
+        <span class="chev">›</span>
+      </button>
+
       <section class="block" id="pendingBlock" hidden>
         <div class="block-head"><h2>Pagos por clasificar</h2><span id="pendingCount"></span></div>
         <div id="pendingList"></div>
@@ -337,6 +382,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
       </div>
     </section>
 
+    <!-- METAS -->
+    <section id="tab-metas" class="tab">
+      <div class="block" style="margin-top:20px">
+        <div class="block-head"><h2>Metas y pendientes</h2><span>vamos planeando</span></div>
+        <div id="goalSummary"></div>
+        <div id="goalsList" style="margin-top:12px"></div>
+        <button class="add-item-btn" id="addGoalBtn">+ Agregar algo que quiero hacer</button>
+      </div>
+    </section>
+
     <!-- AHORRO -->
     <section id="tab-ahorro" class="tab">
       <div class="block" style="margin-top:20px">
@@ -365,6 +420,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <nav class="bottom-nav" aria-label="Secciones">
     <button data-tab="resumen" class="active"><span class="ico">🏠</span>Resumen</button>
     <button data-tab="plan"><span class="ico">📋</span>Plan</button>
+    <button data-tab="metas"><span class="ico">🎯</span>Metas</button>
     <button data-tab="ahorro"><span class="ico">🐷</span>Ahorro</button>
   </nav>
 </div>
@@ -459,10 +515,15 @@ function seed(){
     },
     expenses:[],
     pendingMails:[],
+    offers:[],
+    goals:[
+      {id:'gl-gym', name:'Gym para Mille y yo', icon:'🏋️', target:100000, saved:0, dueMonth:'', done:false, note:'~$100.000 al mes entre los dos. Cuando empiecen, lo pasamos a gasto fijo del plan.'},
+      {id:'gl-arriendo', name:'Arriendo nuevo (garantía + comisión)', icon:'🔑', target:1125000, saved:0, dueMonth:'', done:false, note:'Arriendo $450.000 + mes de garantía $450.000 + comisión $225.000 (aprox, 50%). Ajusta los montos a tu caso.'}
+    ],
     // Cada cuántos meses se paga un gasto fijo (ej: luz cada 2 meses desde enero)
     billing:{'fx-3':{every:2, start:'2027-01'}},
     emergencyFund:0,
-    settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, autoSync:true, billingDefaultDone:true},
+    settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, lastOffersSync:0, autoSync:true, billingDefaultDone:true},
     importedMails:[],
     uiMonth:'2027-01'
   };
@@ -520,6 +581,8 @@ function loadState(){
 function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(err){} }
 let state = loadState();
 if(!Array.isArray(state.pendingMails)) state.pendingMails = [];
+if(!Array.isArray(state.offers)) state.offers = [];
+if(!Array.isArray(state.goals)) state.goals = [];
 if(migrateAutoGroupedToPending(state) || ensureBilling(state)) save();
 let currentMonth = MONTHS.includes(state.uiMonth) ? state.uiMonth : '2027-01';
 let currentTab = 'resumen';
@@ -604,6 +667,15 @@ function monthData(key){
   }
   return items;
 }
+function isFixedPaidInMonth(name, expected, exps){
+  return (exps || []).some(e => {
+    if(!e || e.category !== name) return false;
+    if(e.auto) return true;
+    if(!e.mailId) return false;
+    const exp = Number(expected) || 0;
+    return exp <= 0 || e.amount >= exp * 0.85;
+  });
+}
 function monthSkipped(key){
   const out = [];
   (state.fixed || []).forEach(f => {
@@ -668,6 +740,7 @@ function renderAll(){
   renderHeader();
   renderResumen();
   renderPlan();
+  renderMetas();
   renderAhorro();
 }
 
@@ -683,6 +756,7 @@ function renderHeader(){
 
 function renderResumen(){
   const t = monthTotals(currentMonth);
+  updateOffersCard();
   $('#heroAmount').textContent = fmt(t.left);
   $('#heroAmount').classList.toggle('neg', t.left < 0);
   $('#heroIncome').textContent = fmt(t.income);
@@ -733,7 +807,7 @@ function renderResumen(){
     if(skipped.length){
       skNote.hidden = false;
       skNote.innerHTML = 'Este mes no pagas: ' + skipped.map(s => {
-        const paid = t.expenses.some(e => e.category === s.name);
+        const paid = isFixedPaidInMonth(s.name, s.fullAmount, t.expenses);
         return `<b>${s.icon} ${esc(s.name)}</b>${paid ? ' ✓ pagado' : (s.nextPay ? ` (te toca en ${s.nextPay})` : '')}`;
       }).join(' · ');
     }else{
@@ -840,7 +914,7 @@ function renderPlan(){
     html += `<div class="plan-group">
       <h3>${KIND_LABEL[kind]}</h3>
       ${list.map(it => {
-        const isPaid = (kind === 'fijo' || kind === 'especial') && monthExps.some(e => e.category === it.name && (e.auto || e.mailId));
+        const isPaid = (kind === 'fijo' || kind === 'especial') && isFixedPaidInMonth(it.name, it.amount, monthExps);
         const kindTxt = it.kind === 'variable' ? 'Presupuesto del mes' : (it.kind === 'fijo' ? (it.every > 1 ? `Gasto fijo · cada ${it.every} meses (cuenta completa)` : 'Gasto fijo') : (it.kind === 'ingreso' ? 'Ingreso' : (it.kind === 'ahorro' ? 'Apartar este mes' : 'Gasto puntual')));
         return `<div class="plan-row ${isPaid ? 'paid' : ''}">
         <span class="cat-icon">${it.icon}</span>
@@ -862,7 +936,7 @@ function renderPlan(){
     html += `<div class="plan-group">
       <h3>Este mes no se paga</h3>
       ${skipped.map(s => {
-        const paid = monthExps.some(e => e.category === s.name);
+        const paid = isFixedPaidInMonth(s.name, s.fullAmount, monthExps);
         const freq = s.every === 2 ? 'Bimestral' : `Cada ${s.every} meses`;
         const sub = paid ? '✓ Pagado este mes (aunque no te tocaba)' : `${freq} · te toca en ${s.nextPay || '—'} · ≈ ${fmt(s.fullAmount)}`;
         return `<div class="plan-row skipped ${paid ? 'paid' : ''}">
@@ -906,6 +980,104 @@ function renderAhorro(){
   $('#yearTotal').textContent = fmt(yearTotal);
 }
 
+/* ============ metas y pendientes ============ */
+function goalMonthsLeft(g){
+  if(!g.dueMonth || !MONTHS.includes(g.dueMonth)) return 0;
+  const i = MONTHS.indexOf(currentMonth), d = MONTHS.indexOf(g.dueMonth);
+  if(d < i) return 0;
+  return d - i + 1;
+}
+function goalMonthlyNeed(g){
+  const left = Math.max(0, Number(g.target || 0) - Number(g.saved || 0));
+  if(left <= 0) return 0;
+  const m = goalMonthsLeft(g);
+  return m > 0 ? Math.ceil(left / m) : 0;
+}
+function renderMetas(){
+  const sumEl = $('#goalSummary'); const wrap = $('#goalsList');
+  if(!sumEl || !wrap) return;
+  const list = Array.isArray(state.goals) ? state.goals : [];
+  if(!list.length){
+    sumEl.innerHTML = '';
+    wrap.innerHTML = `<div class="empty">Anota acá las cosas que quieres hacer (gym, cambiar de arriendo, un viaje...) y vemos cuánto apartar al mes uwu.</div>`;
+    return;
+  }
+  const pending = list.filter(g => !g.done);
+  const totalLeft = pending.reduce((s,g) => s + Math.max(0, Number(g.target || 0) - Number(g.saved || 0)), 0);
+  const monthlyNeed = pending.reduce((s,g) => s + goalMonthlyNeed(g), 0);
+  sumEl.innerHTML = `<div class="goal-sum">
+    <div><span>Te falta para tus metas</span><strong>${fmt(totalLeft)}</strong></div>
+    <div><span>Apartar al mes (con fecha)</span><strong>${fmt(monthlyNeed)}</strong></div>
+  </div>`;
+  wrap.innerHTML = list.map(g => {
+    const target = Number(g.target) || 0, saved = Number(g.saved) || 0;
+    const left = Math.max(0, target - saved);
+    const pct = target > 0 ? Math.min(100, saved / target * 100) : 0;
+    const need = goalMonthlyNeed(g);
+    const m = goalMonthsLeft(g);
+    const dueTxt = g.dueMonth && MONTHS.includes(g.dueMonth) ? `Meta para ${monthLabel(g.dueMonth)}` : 'Sin fecha todavía';
+    const planTxt = !g.done && need > 0 ? `Para llegar: aparta ${fmt(need)} al mes${m > 1 ? ` durante ${m} meses` : ''}` : '';
+    const complete = target > 0 && saved >= target;
+    return `<div class="goal-card ${g.done ? 'done' : ''}">
+      <div class="goal-top">
+        <span class="cat-icon">${g.icon || '🎯'}</span>
+        <span class="info">
+          <span class="goal-name">${esc(g.name)}</span>
+          ${g.note ? `<span class="goal-note">${esc(g.note)}</span>` : ''}
+        </span>
+        <span class="goal-amt">${fmt(target)}<small>${g.done ? '✓ lograda' : (complete ? '🎉 junta' : 'meta')}</small></span>
+      </div>
+      <div class="goal-bar"><div style="width:${pct}%"></div></div>
+      <div class="goal-meta"><span>Tienes <b>${fmt(saved)}</b></span><span>${left > 0 ? `Falta <b>${fmt(left)}</b>` : '<b>¡Completa!</b>'}</span></div>
+      <div class="goal-meta" style="margin-top:3px"><span>${g.done ? 'Meta lograda 🎉' : dueTxt}</span></div>
+      ${planTxt ? `<div class="goal-plan">${planTxt}</div>` : ''}
+      <div class="goal-actions">
+        ${g.done ? `<button class="chip quiet" data-goal-reopen="${g.id}">Reabrir</button>` : `<button class="chip primary" data-goal-add="${g.id}">+ Abonar</button><button class="chip done" data-goal-done="${g.id}">✓ Lograda</button>`}
+        <button class="chip quiet" data-goal-edit="${g.id}">Editar</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+const GOAL_ICONS = ['🎯','🏋️','🔑','🏠','🚗','✈️','🎓','💻','🐶','💊','💅','🎁','💍','🧳','📚','🛠️','✨'];
+function openGoalSheet(id){
+  const g = id ? (state.goals || []).find(x => x.id === id) : null;
+  const iconNow = g ? (g.icon || '🎯') : '🎯';
+  const iconOpts = GOAL_ICONS.map(ic => `<option value="${ic}" ${ic === iconNow ? 'selected' : ''}>${ic}</option>`).join('');
+  const due = g && g.dueMonth && MONTHS.includes(g.dueMonth) ? g.dueMonth : '';
+  const dueOpts = `<option value="" ${due ? '' : 'selected'}>Sin fecha todavía</option>` + MONTHS.map(k => `<option value="${k}" ${due === k ? 'selected' : ''}>${monthLabel(k)}</option>`).join('');
+  openSheet(g ? 'Editar meta' : 'Nueva meta o pendiente', `
+    <p class="hint">Anota las cosas que quieres hacer o lograr. Si le pones una fecha, te digo cuánto apartar al mes uwu.</p>
+    <form id="goalForm">
+      <div class="field"><label for="goalIcon">Ícono</label><select id="goalIcon">${iconOpts}</select></div>
+      <div class="field"><label for="goalName">¿Qué quieres hacer?</label><input id="goalName" type="text" maxlength="60" placeholder="Ej: entrar al gym, arriendo nuevo, viaje" required value="${esc(g ? g.name : '')}"></div>
+      <div class="field"><label for="goalTarget">¿Cuánto necesitas?</label><input id="goalTarget" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 100000" required value="${g ? (Number(g.target) || '') : ''}"></div>
+      <div class="field"><label for="goalSaved">¿Cuánto tienes guardado/apartado?</label><input id="goalSaved" type="number" inputmode="numeric" min="0" step="1" value="${g ? (Number(g.saved) || 0) : 0}"></div>
+      <div class="field"><label for="goalDue">¿Para cuándo?</label><select id="goalDue">${dueOpts}</select></div>
+      <div class="field"><label for="goalNote">Nota (opcional)</label><input id="goalNote" type="text" maxlength="160" placeholder="Ej: incluye garantía y comisión" value="${esc(g ? (g.note || '') : '')}"></div>
+      <button class="btn btn-primary" type="submit">${g ? 'Guardar cambios' : 'Agregar meta'}</button>
+      ${g ? `<button class="btn btn-danger-wide" type="button" id="goalDelete">Quitar meta</button>` : ''}
+    </form>`);
+  $('#goalForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('#goalName').value.trim();
+    const target = Math.round(Number($('#goalTarget').value));
+    const saved = Math.max(0, Math.round(Number($('#goalSaved').value) || 0));
+    if(!name || !target || target <= 0){ toast('Completa nombre y monto'); return; }
+    const data = {name, icon:$('#goalIcon').value || '🎯', target, saved, dueMonth:$('#goalDue').value || '', note:$('#goalNote').value.trim().slice(0,160)};
+    if(g){ Object.assign(g, data); }
+    else{ state.goals.push(Object.assign({id:uid(), done:false}, data)); }
+    save(); closeSheet(); renderMetas();
+    toast(g ? 'Meta actualizada ✨' : 'Meta agregada 🎯');
+  });
+  const del = $('#goalDelete');
+  if(del) del.addEventListener('click', () => {
+    if(!confirm('¿Quitar esta meta?')) return;
+    state.goals = state.goals.filter(x => x.id !== id);
+    save(); closeSheet(); renderMetas();
+    toast('Meta quitada');
+  });
+}
+
 /* ============ toast & sheets ============ */
 let toastTimer = null;
 function toast(msg){
@@ -935,28 +1107,77 @@ function closeSheet(){
 function outflowItems(){
   return monthData(currentMonth).filter(i => ['fijo','variable','especial'].includes(i.kind));
 }
+function resolveCategoryMeta(cat){
+  if(cat === '__other') return {category:'Otros', icon:'💸'};
+  const all = outflowItems().concat(monthSkipped(currentMonth).map(s => ({name:s.name, icon:s.icon})));
+  const found = all.find(i => i.name === cat) || AUTO_GROUPS.find(g => g.name === cat);
+  return {category: cat, icon: found ? found.icon : '💸'};
+}
+function categoryOptionsHtml(selected){
+  const items = outflowItems();
+  const skipped = monthSkipped(currentMonth).map(s => ({id:s.id, name:s.name, amount:s.fullAmount, kind:'fijo', source:'fixed', icon:s.icon}));
+  const opts = items.map(it => `<option value="${esc(it.name)}" ${selected === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · ${fmt(it.amount)}</option>`).join('');
+  const skippedOpts = skipped.map(it => `<option value="${esc(it.name)}" ${selected === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · no toca este mes</option>`).join('');
+  const groupOpts = AUTO_GROUPS.map(g => `<option value="${esc(g.name)}" ${selected === g.name ? 'selected' : ''}>${g.icon} ${esc(g.name)}</option>`).join('');
+  return `${opts}${skippedOpts ? `<optgroup label="Fijos que no tocan este mes">${skippedOpts}</optgroup>` : ''}<optgroup label="Grupos sueltos (sin sobre)">${groupOpts}</optgroup><option value="__other" ${selected === '__other' ? 'selected' : ''}>💸 Otro gasto (sin sobre)</option>`;
+}
 function openExpenseSheet(prefill){
   prefill = prefill || {};
   const pendingInfo = prefill.pendingId ? (state.pendingMails || []).find(x => x.id === prefill.pendingId) : null;
-  const items = outflowItems();
-  const skippedItems = monthSkipped(currentMonth).map(s => ({id:s.id, name:s.name, amount:s.fullAmount, kind:'fijo', source:'fixed', icon:s.icon}));
-  const opts = items.map(it => `<option value="${esc(it.name)}" ${prefill.category === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · ${fmt(it.amount)}</option>`).join('');
-  const skippedOpts = skippedItems.map(it => `<option value="${esc(it.name)}" ${prefill.category === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · no toca este mes</option>`).join('');
-  const groupOpts = AUTO_GROUPS.map(g => `<option value="${esc(g.name)}" ${prefill.category === g.name ? 'selected' : ''}>${g.icon} ${esc(g.name)}</option>`).join('');
   const title = pendingInfo ? 'Clasificar pago' : 'Anotar gasto';
   const d = pendingInfo ? new Date(pendingInfo.date) : null;
   const when = d && !isNaN(d.getTime()) ? d.toLocaleDateString('es-CL', {day:'numeric', month:'short'}) : '';
   const hint = pendingInfo
-    ? `Pago del correo: <b>${esc(pendingInfo.merchant || pendingInfo.subject || 'BancoEstado')}</b> · ${fmt(Number(pendingInfo.amount))}${when ? ' · ' + when : ''}. Elige dónde va y déjale una notita.`
+    ? `Pago del correo: <b>${esc(pendingInfo.merchant || pendingInfo.subject || 'BancoEstado')}</b> · ${fmt(Number(pendingInfo.amount))}${when ? ' · ' + when : ''}. Elige dónde va y déjale una notita. Si pagaste dos cosas juntas (ej: agua + luz), activa <b>Dividir en 2 grupos</b>.`
     : `Se descuenta de tu presupuesto de ${monthLabel(currentMonth)}.`;
   openSheet(title, `
     <p class="hint">${hint}</p>
     <form id="expenseForm">
-      <div class="field"><label for="expCat">¿En qué grupo va?</label><select id="expCat" name="category" required><option value="" disabled ${prefill.category ? '' : 'selected'}>Elige un grupo…</option>${opts}${skippedOpts ? `<optgroup label="Fijos que no tocan este mes">${skippedOpts}</optgroup>` : ''}<optgroup label="Grupos sueltos (sin sobre)">${groupOpts}</optgroup><option value="__other">💸 Otro gasto (sin sobre)</option></select></div>
-      <div class="field"><label for="expAmount">Monto</label><input id="expAmount" name="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 12990" required value="${prefill.amount || (pendingInfo ? pendingInfo.amount : '')}"></div>
+      <div class="field"><label for="expCat">¿En qué grupo va?</label><select id="expCat" name="category" required><option value="" disabled ${prefill.category ? '' : 'selected'}>Elige un grupo…</option>${categoryOptionsHtml(prefill.category || '')}</select></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:13px;font-size:13px;font-weight:700;color:var(--ink)">
+        <input type="checkbox" id="expSplit" style="width:auto;margin:0"> Dividir en 2 grupos (ej: agua + luz)
+      </label>
+      <div class="split-box" id="splitBox" hidden>
+        <div class="field"><label for="expCat2">¿Y el otro grupo?</label><select id="expCat2"><option value="" disabled selected>Elige el segundo grupo…</option>${categoryOptionsHtml('')}</select></div>
+        <div class="field"><label for="expAmount2">Monto para el grupo 2</label><input id="expAmount2" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 30000"></div>
+        <p class="split-preview" id="splitPreview">Pon el monto total arriba y cuánto va al grupo 2. El resto queda en el grupo 1.</p>
+      </div>
+      <div class="field"><label for="expAmount" id="expAmountLabel">Monto</label><input id="expAmount" name="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 12990" required value="${prefill.amount || (pendingInfo ? pendingInfo.amount : '')}"></div>
       <div class="field"><label for="expNote">Notita (opcional)</label><input id="expNote" name="note" type="text" maxlength="80" placeholder="Ej: pan y once, regalo, salida con amigas" value="${esc(prefill.note || '')}"></div>
-      <button class="btn btn-primary" type="submit">${pendingInfo ? 'Guardar en el grupo' : 'Guardar gasto'}</button>
+      <button class="btn btn-primary" type="submit" id="expSubmitBtn">${pendingInfo ? 'Guardar en el grupo' : 'Guardar gasto'}</button>
     </form>`);
+  const splitChk = $('#expSplit');
+  const splitBox = $('#splitBox');
+  const sel1 = $('#expCat');
+  const sel2 = $('#expCat2');
+  const amt1 = $('#expAmount');
+  const amt2 = $('#expAmount2');
+  const catLabel = el => el.value ? el.selectedOptions[0].textContent.split(' · ')[0].trim() : 'grupo';
+  const updateSplitPreview = () => {
+    const total = Math.round(Number(amt1.value) || 0);
+    const a2 = Math.round(Number(amt2.value) || 0);
+    const pv = $('#splitPreview');
+    if(!pv) return;
+    if(total > 0 && a2 > 0 && a2 < total){
+      pv.innerHTML = `<b>${esc(catLabel(sel1))}</b>: ${fmt(total - a2)} · <b>${esc(catLabel(sel2))}</b>: ${fmt(a2)}`;
+    }else if(total > 0 && a2 >= total){
+      pv.textContent = 'El monto del grupo 2 tiene que ser menor al total.';
+    }else{
+      pv.textContent = 'Pon el monto total arriba y cuánto va al grupo 2. El resto queda en el grupo 1.';
+    }
+  };
+  const syncSplit = () => {
+    const on = splitChk.checked;
+    splitBox.hidden = !on;
+    $('#expAmountLabel').textContent = on ? 'Monto total' : 'Monto';
+    const btn = $('#expSubmitBtn');
+    if(btn) btn.textContent = on ? (pendingInfo ? 'Guardar en los 2 grupos' : 'Guardar en los 2 grupos') : (pendingInfo ? 'Guardar en el grupo' : 'Guardar gasto');
+    if(on) setTimeout(() => { try{ sel2.focus({preventScroll:true}); }catch(e){} }, 80);
+    updateSplitPreview();
+  };
+  splitChk.addEventListener('change', syncSplit);
+  [amt1, amt2].forEach(el => el.addEventListener('input', updateSplitPreview));
+  [sel1, sel2].forEach(el => el.addEventListener('change', updateSplitPreview));
   $('#expenseForm').addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -964,15 +1185,26 @@ function openExpenseSheet(prefill){
     if(!cat){ toast('Elige un grupo'); return; }
     const amount = Math.round(Number(fd.get('amount')));
     if(!amount || amount <= 0){ toast('Escribe un monto válido'); return; }
-    const items2 = outflowItems();
-    const found = items2.find(i => i.name === cat) || skippedItems.find(i => i.name === cat) || AUTO_GROUPS.find(g => g.name === cat);
-    const category = cat === '__other' ? 'Otros' : cat;
-    const icon = found ? found.icon : '💸';
+    const split = splitChk.checked;
+    let cat2 = '', amtPart2 = 0;
+    if(split){
+      cat2 = String(sel2.value || '');
+      amtPart2 = Math.round(Number(amt2.value) || 0);
+      if(!cat2){ toast('Elige el segundo grupo'); return; }
+      if(!amtPart2 || amtPart2 <= 0){ toast('Escribe el monto del grupo 2'); return; }
+      if(amtPart2 >= amount){ toast('El grupo 2 debe ser menor al total'); return; }
+    }
+    const meta1 = resolveCategoryMeta(cat);
+    const meta2 = split ? resolveCategoryMeta(cat2) : null;
     const note = (fd.get('note') || '').trim() || (pendingInfo ? (pendingInfo.merchant || pendingInfo.subject || 'Pago correo') : '');
     const month = (pendingInfo && pendingInfo.month) || currentMonth;
     const ts = prefill.ts || (pendingInfo ? (Date.parse(pendingInfo.date) || Date.now()) : Date.now());
     // guardamos el icono en el gasto para que no se pierda aunque cambie el plan
-    state.expenses.push({id:uid(), month, category, icon, amount, note: note.slice(0,80), ts, mailId: prefill.mailId || undefined});
+    const mailId = prefill.mailId || undefined;
+    state.expenses.push({id:uid(), month, category:meta1.category, icon:meta1.icon, amount: split ? amount - amtPart2 : amount, note: note.slice(0,80), ts, mailId});
+    if(split){
+      state.expenses.push({id:uid(), month, category:meta2.category, icon:meta2.icon, amount: amtPart2, note: note.slice(0,80), ts, mailId});
+    }
     if(prefill.pendingId){
       state.pendingMails = (state.pendingMails || []).filter(x => x.id !== prefill.pendingId);
     }
@@ -984,7 +1216,7 @@ function openExpenseSheet(prefill){
       }
     }
     save(); closeSheet(); renderAll();
-    toast(`Gasto anotado en ${category} ✨`);
+    toast(split ? `Dividido en ${meta1.category} y ${meta2.category} ✨` : `Gasto anotado en ${meta1.category} ✨`);
   });
 }
 
@@ -1601,6 +1833,166 @@ function isMailSheetOpen(){
   const st = $('#sheetTitle');
   return !!(ov && ov.classList.contains('open') && st && /Pagos desde tu correo|Conectar tu correo/.test(st.textContent || ''));
 }
+function isOffersSheetOpen(){
+  const ov = $('#overlay');
+  const st = $('#sheetTitle');
+  return !!(ov && ov.classList.contains('open') && st && /Ofertas del correo/.test(st.textContent || ''));
+}
+
+/* ============ ofertas de BancoEstado en el correo ============ */
+function isOfferMail(subject){
+  const s = mailNorm(subject);
+  if(!/\b(oferta|ofertas|beneficio|beneficios|promocion|promociones|descuento|descuentos|cashback|dcto|convenio|imperdible|aprovecha)\b/.test(s)) return false;
+  return !/\b(transferencia|has recibido|recibiste|pago realizado|compra realizada|compra en|cargo en|consumo en|pago de servicio)\b/.test(s);
+}
+const OFFER_TOPICS = [
+  {kws:['supermercado','jumbo','lider','tottus','santa isabel','unimarc','cugat','almacen','panaderia','restaurante','rappi','pedidosya','uber eats','cafeteria','comida','once','mercado'], target:'Comida', fallback:'Comida extra'},
+  {kws:['bencina','combustible','copec','shell','petrobras','terpel','peaje','autopista','metro','transporte','taxi','uber','cabify','estacionamiento'], target:'Bencina', fallback:'Transporte extra'},
+  {kws:['farmacia','cruz verde','salcobrand','ahumada','salud','dental','optica','clinica','medicamento','remedios'], target:'Pastillas', fallback:'Salud y farmacia'},
+  {kws:['cine','cinemark','netflix','spotify','streaming','teatro','concierto','juego','steam','entretencion','libro','gimnasio','gym','deporte','bicicleta'], target:'Gustos', fallback:'Entretención'},
+  {kws:['sodimac','easy','construmart','homecenter','mueble','hogar','decoracion','falabella','paris','ripley','ropa','zapatos','moda'], target:'Gustos', fallback:'Compras y hogar'}
+];
+function offerHints(text){
+  const hay = ' ' + mailNorm(text) + ' ';
+  const out = [];
+  const seen = new Set();
+  const planItems = outflowItems();
+  const push = (name, icon) => { if(!name || seen.has(name)) return; seen.add(name); out.push({name, icon:icon || '🎯'}); };
+  if(/\b(gym|gimnasio|deport|bicicleta|running|fitness)\b/.test(hay)){
+    (state.goals || []).filter(g => !g.done && /gym|gimnasio|deport|bici/i.test(g.name)).forEach(g => push(g.name.slice(0, 34), g.icon || '🎯'));
+  }
+  OFFER_TOPICS.forEach(t => {
+    if(!t.kws.some(k => hay.includes(' ' + mailNorm(k) + ' '))) return;
+    const inPlan = planItems.find(i => i.name === t.target);
+    if(inPlan){ push(inPlan.name, inPlan.icon); return; }
+    const grp = AUTO_GROUPS.find(g => g.name === t.fallback);
+    if(grp) push(grp.name, grp.icon);
+  });
+  return out.slice(0, 3);
+}
+function extractOfferSnippet(subject, body){
+  const clean = String(body || '').replace(/\r/g, '\n').replace(/\u00a0/g, ' ');
+  const lines = clean.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length >= 8 && l.length <= 180);
+  const good = lines.filter(l => /%|descuento|cashback|dcto|beneficio|oferta|hasta|tope|gratis|2x1|3x2|cuotas|sin inter[eé]s|reembolso|\$/i.test(l));
+  const seen = new Set();
+  const out = [];
+  good.forEach(l => {
+    const k = mailNorm(l).slice(0, 50);
+    if(!k || seen.has(k)) return;
+    seen.add(k); out.push(l);
+  });
+  return out.slice(0, 2).join(' · ').slice(0, 240) || 'Toca «Ver correo» para ver los detalles en Gmail.';
+}
+let lastOffersFetchAt = 0;
+async function fetchGmailOffers(){
+  const q = encodeURIComponent('(from:bancoestado.cl OR from:bancoestado.com OR "BancoEstado" OR "Banco Estado") (oferta OR ofertas OR descuento OR descuentos OR promocion OR promociones OR beneficio OR beneficios OR cashback OR dcto OR convenio) newer_than:30d -in:spam -in:trash');
+  const listRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=12&q=${q}`, {
+    headers: {Authorization: 'Bearer ' + googleToken}
+  });
+  if(!listRes.ok) return null;
+  const listData = await listRes.json();
+  const ids = (listData.messages || []).map(m => m.id);
+  if(!ids.length) return [];
+  const msgs = [];
+  for(let i = 0; i < ids.length; i += 5){
+    const chunk = ids.slice(i, i + 5);
+    const details = await Promise.all(chunk.map(id => fetchGmailMessage(id)));
+    msgs.push(...details);
+  }
+  const offers = [];
+  msgs.forEach(msg => {
+    const headers = {};
+    ((msg.payload && msg.payload.headers) || []).forEach(h => { headers[(h.name || '').toLowerCase()] = h.value || ''; });
+    const subject = headers['subject'] || '';
+    const body = gmailBodyText(msg.payload);
+    const ts = Number(msg.internalDate) || Date.parse(headers['date']) || 0;
+    const subjN = mailNorm(subject);
+    const paymentSubject = /\b(transferencia|compra|consumo|pago|abono|cargo)\b/.test(subjN);
+    if(!isOfferMail(subject) && paymentSubject) return;
+    const hints = offerHints(subject + ' ' + body.slice(0, 6000));
+    if(!isOfferMail(subject) && !hints.length) return;
+    offers.push({
+      id: msg.id,
+      date: new Date(ts).toISOString(),
+      subject: subject.slice(0, 140) || 'Oferta BancoEstado',
+      snippet: extractOfferSnippet(subject, body),
+      hints,
+      url: `https://mail.google.com/mail/u/0/#all/${msg.id}`
+    });
+  });
+  offers.sort((a, b) => b.date.localeCompare(a.date));
+  return offers.slice(0, 15);
+}
+function updateOffersCard(){
+  const sub = $('#offersSub');
+  if(!sub) return;
+  const n = Array.isArray(state.offers) ? state.offers.length : 0;
+  if(n) sub.textContent = `${n} oferta${n > 1 ? 's' : ''} encontrada${n > 1 ? 's' : ''} · toca para ver cuáles te sirven`;
+  else sub.textContent = 'Busco ofertas de BancoEstado que te sirvan para tus gastos';
+}
+async function refreshGmailOffers(force){
+  if(!googleToken) return;
+  const lastSync = Number(state.settings.lastOffersSync) || 0;
+  if(!force){
+    if(Array.isArray(state.offers) && state.offers.length && Date.now() - lastSync < 2 * 3600000) return;
+    if(Date.now() - lastOffersFetchAt < 30 * 60000) return;
+  }
+  lastOffersFetchAt = Date.now();
+  try{
+    const offers = await fetchGmailOffers();
+    if(Array.isArray(offers)){
+      state.offers = offers;
+      state.settings.lastOffersSync = Date.now();
+      save();
+      if(isOffersSheetOpen()) renderOffersSheet();
+      updateOffersCard();
+    }
+  }catch(e){}
+}
+function renderOffersSheet(){
+  const st = $('#sheetTitle');
+  if(st) st.textContent = 'Ofertas del correo';
+  const body = $('#sheetBody');
+  if(!body) return;
+  const offers = Array.isArray(state.offers) ? state.offers.slice().sort((a,b) => String(b.date).localeCompare(String(a.date))) : [];
+  const hasGoogle = !!loadStoredGoogleToken() || state.settings.mailMethod === 'google';
+  let html = `<p class="hint">Estas ofertas salen de tus correos de BancoEstado de los últimos 30 días. Te digo para qué gasto de tu plan te podrían servir; toca <b>Ver correo</b> para leerlas en Gmail.</p>`;
+  if(!offers.length){
+    html += `<div class="empty" style="margin-top:14px">Todavía no tengo ofertas guardadas. ${hasGoogle ? 'Toca «Actualizar ofertas ahora» para buscarlas en tu Gmail.' : 'Conecta tu correo en «Pagos desde tu correo» y después toca «Actualizar ofertas ahora».'}</div>`;
+  }else{
+    html += `<button class="btn btn-ghost" id="offersRefreshBtn" style="margin:10px 0 12px">Actualizar ofertas ahora</button>`;
+    html += offers.map(o => {
+      const d = new Date(o.date);
+      const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
+      const hs = Array.isArray(o.hints) ? o.hints : [];
+      const hintHtml = hs.length
+        ? `<span class="offer-hints">Te sirve para: ${hs.map(h => `${h.icon || '🎯'} ${esc(h.name || h)}`).join(' · ')}</span>`
+        : `<span class="offer-hints" style="background:var(--lav);color:var(--ink)">Revisa si te sirve 👀</span>`;
+      return `<div class="offer-card">
+        <div class="offer-head"><b>${esc(o.subject || 'Oferta BancoEstado')}</b><span class="offer-date">${when}</span></div>
+        <p class="offer-snip">${esc(o.snippet || '')}</p>
+        <div class="offer-foot">${hintHtml}<a class="offer-link" href="${esc(o.url || 'https://mail.google.com/mail/u/0/#inbox')}" target="_blank" rel="noopener">Ver correo ↗</a></div>
+      </div>`;
+    }).join('');
+  }
+  if(!offers.length) html += `<button class="btn btn-ghost" id="offersRefreshBtn" style="margin-top:10px">Actualizar ofertas ahora</button>`;
+  html += `<button class="btn btn-ghost" id="offersSettingsBtn" style="margin-top:10px">Cambiar método de conexión</button>`;
+  body.innerHTML = html;
+  const rf = $('#offersRefreshBtn');
+  if(rf) rf.addEventListener('click', openOffersSheet);
+  const cfg = $('#offersSettingsBtn');
+  if(cfg) cfg.addEventListener('click', openMailConnectSheet);
+}
+function openOffersSheet(){
+  openSheet('Ofertas del correo', `<p class="hint">Buscando ofertas de BancoEstado en tu Gmail…</p><div class="empty" style="margin-top:14px">Cargando ofertas 🏷️</div>`);
+  const tok = loadStoredGoogleToken();
+  if(tok){
+    googleToken = tok;
+    refreshGmailOffers(true).then(() => { if(isOffersSheetOpen()) renderOffersSheet(); });
+  }else{
+    renderOffersSheet();
+  }
+}
 
 async function fetchGmailMessage(id){
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, {
@@ -1668,6 +2060,7 @@ async function fetchGmailPayments(opts){
       const subject = headers['subject'] || '';
       const from = headers['from'] || '';
       const body = gmailBodyText(msg.payload);
+      if(isOfferMail(subject)) return;
       const parsed = parsearPagoJS(subject, body);
       if(!parsed.amount) return;
       const ts = Number(msg.internalDate) || Date.parse(headers['date']) || 0;
@@ -1699,6 +2092,8 @@ async function fetchGmailPayments(opts){
       toast(mailSyncToast(res));
     }
     if(!state.settings.googleEmail) rememberGoogleEmail();
+    // Buscamos también ofertas de BancoEstado (sin bloquear la lista de pagos)
+    refreshGmailOffers(false);
   }catch(err){
     if(silent) return;
     mailError((err && err.message) || String(err));
@@ -1753,7 +2148,8 @@ function renderMailList(){
     html += `<div id="mailList">` + ready.map((p, idx) => {
       const done = imported.has(p.id);
       const isPending = !done && pendingSet.has(p.id);
-      const linked = state.expenses.find(e => e.mailId === p.id);
+      const linkedList = state.expenses.filter(e => e.mailId === p.id);
+      const linkedTxt = linkedList.length ? ' · ✓ ' + linkedList.map(e => e.category).join(' + ') : '';
       const d = new Date(p.date);
       const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
       const ic = p.type === 'Transferencia' ? '🔁' : (p.type === 'Compra' ? '🛒' : '💳');
@@ -1762,7 +2158,7 @@ function renderMailList(){
         <span class="cat-icon">${ic}</span>
         <span class="mail-info">
           <span class="mail-sub">${esc(p.subject || 'Correo BancoEstado')}</span>
-          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}${linked ? ' · ✓ ' + esc(linked.category) : ''}${isPending ? ' · por clasificar' : ''}</span>
+          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}${linkedTxt ? esc(linkedTxt) : ''}${isPending ? ' · por clasificar' : ''}</span>
         </span>
         <span class="mail-right">
           <span class="mail-amt">${fmt(Number(p.amount))}</span>
@@ -1873,6 +2269,30 @@ $$('.bottom-nav button').forEach(b => b.addEventListener('click', () => {
 $('#addExpenseBtn').addEventListener('click', () => openExpenseSheet());
 $('#addIncomeBtn').addEventListener('click', () => openAddPlanSheet('ingreso'));
 $('#mailBtn').addEventListener('click', openMailSheet);
+$('#offersBtn').addEventListener('click', openOffersSheet);
+$('#addGoalBtn').addEventListener('click', () => openGoalSheet());
+$('#goalsList').addEventListener('click', e => {
+  const addBtn = e.target.closest('[data-goal-add]');
+  const doneBtn = e.target.closest('[data-goal-done]');
+  const reopenBtn = e.target.closest('[data-goal-reopen]');
+  const editBtn = e.target.closest('[data-goal-edit]');
+  if(editBtn){ openGoalSheet(editBtn.dataset.goalEdit); return; }
+  const goalId = (addBtn && addBtn.dataset.goalAdd) || (doneBtn && doneBtn.dataset.goalDone) || (reopenBtn && reopenBtn.dataset.goalReopen);
+  const g = goalId ? (state.goals || []).find(x => x.id === goalId) : null;
+  if(doneBtn && g){ g.done = true; save(); renderMetas(); toast(`¡Meta lograda! ${g.name} 🎉`); return; }
+  if(reopenBtn && g){ g.done = false; save(); renderMetas(); toast('Meta reabierta'); return; }
+  if(addBtn && g){
+    const left = Math.max(0, (Number(g.target) || 0) - (Number(g.saved) || 0));
+    const sug = goalMonthlyNeed(g) || left || 10000;
+    const v = prompt(`¿Cuánto quieres abonar a "${g.name}"?`, String(sug));
+    if(v === null) return;
+    const n = Math.round(Number(String(v).replace(/[^\d]/g, '')));
+    if(!n || n <= 0){ toast('Monto inválido'); return; }
+    g.saved = (Number(g.saved) || 0) + n;
+    save(); renderMetas();
+    toast((Number(g.saved) >= Number(g.target)) ? `¡Meta completa! ${g.name} 🎉` : `Abonado ${fmt(n)} a ${g.name} ✨`);
+  }
+});
 $('#pendingList').addEventListener('click', e => {
   const b = e.target.closest('[data-pending]');
   if(!b) return;

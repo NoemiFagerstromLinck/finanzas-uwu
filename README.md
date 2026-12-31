@@ -52,6 +52,7 @@ Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los
 - En la app toca **Pagos desde tu correo**: aparecen los pagos detectados en los últimos 45 días con su **monto exacto**.
 - **Automático:** si un pago calza con un gasto fijo o especial de tu plan (ej: Claro, Wom, Luz, Agua, Arriendo, Universidad, Suscripciones, CMR, Steam), la app lo anota con su monto real y deja el ítem **tachado como ✓ Pagado** en la pestaña Plan.
 - **Pagos por clasificar:** si un pago no calza con un gasto fijo o especial del plan, la app NO adivina: lo deja en **Pagos por clasificar** (en Resumen y en la lista del correo). Tocas **Clasificar**, eliges el grupo (**Comida extra**, **Delivery y salidas**, **Entretención**, **Transporte extra**, **Salud y farmacia**, **Compras y hogar**, **Transferencias / envíos**, **Hormiguitas / varios**, o un sobre de tu plan) y le pones una **notita**. Al guardar, aparece en **"Del correo sin sobre"** agrupado por el grupo que tú elegiste.
+- **Pago combinado (ej: agua + luz):** al clasificar o anotar un pago, activa **Dividir en 2 grupos**. Eliges el grupo 1, el grupo 2 y cuánto va al grupo 2; el resto queda en el grupo 1 (con una vista previa de ambos montos). Se guardan dos gastos con el mismo correo de origen.
 - Toca **Anotar** en cualquier otro pago y se abre el formulario con el monto y la nota ya puestos; eliges el sobre y guardas.
 - Los pagos ya anotados quedan marcados para no duplicarlos.
 - **Revisión sola:** mientras la app está abierta (y al volver a ella), revisa cada ~4 minutos si llegaron correos nuevos de BancoEstado y anota/agrupa lo que corresponda. El token de Google dura ~1 hora; al expirar se reconecta en silencio (sin pedirte cuenta de nuevo, si sigues con la sesión de Google en el navegador).
@@ -64,6 +65,16 @@ Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los
 - En los meses que sí toca aparece el gasto con la cuenta completa; en los que no toca **no aparece** en el plan ni en los sobres, y en **Plan** queda una sección **"Este mes no se paga"** con el aviso de cuándo te vuelve a tocar. En Resumen sale el aviso *"Este mes no pagas: 💡 Luz (te toca en Mar)"*.
 - Por defecto **Luz** viene cada 2 meses desde enero 2027 (enero paga, febrero no, marzo paga…), usando $75.000 × 2 = $150.000; puedes cambiar el monto al valor real de tu cuenta o cambiar la frecuencia de cualquier fijo cuando quieras.
 - Si llega un correo de pago de ese gasto en un mes que "no tocaba", la app igual lo detecta y lo anota (y en Plan aparece ✓ Pagado este mes).
+
+### Ofertas del correo (BancoEstado)
+- En **Resumen** hay una tarjeta **Ofertas del correo**. La app busca correos de BancoEstado de los últimos 30 días que hablen de ofertas, descuentos, cashback, promociones o convenios (no los confunde con avisos de pago/transferencia).
+- Muestra cada oferta con su asunto, fecha, un resumen corto y **para qué gasto de tu plan te podría servir** (ej: Comida, Bencina, Pastillas, Gustos, Compras y hogar; si tienes una meta de gym también te la recuerda). Con **Ver correo** la abres directo en Gmail.
+- Se actualizan solas cada un par de horas mientras usas la app (y con **Actualizar ofertas ahora**). Se guardan en el dispositivo.
+
+### Metas y pendientes
+- Nueva pestaña **🎯 Metas** en la barra de abajo. Sirve para anotar las cosas que quieres hacer o lograr (ej: entrar al gym, cambiar de arriendo, un viaje) con cuánto cuestan, cuánto tienes apartado y para cuándo.
+- Vienen dos metas de ejemplo: **Gym para Mille y yo** (~$100.000 al mes) y **Arriendo nuevo (garantía + comisión)** (~$1.125.000 aprox). Puedes editarlas, cambiar montos/fechas o agregar las tuyas.
+- Si le pones un mes objetivo, la app calcula cuánto apartar al mes para llegar; puedes ir abonando con **+ Abonar** y marcar **✓ Lograda**.
 
 ### Si no detecta bien los montos
 - Ejecuta la función `probar` en el editor de Apps Script (arriba, botón **Ejecutar**) y revisa el registro (*Ejecuciones*) para ver qué correos encontró.
