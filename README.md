@@ -13,9 +13,26 @@ Funciona en el celular y guarda todo en el propio dispositivo.
 3. Abre la app desde el ícono y activa el recordatorio diario con la 🔔.
 
 ## Conectar tu correo (para leer pagos de BancoEstado) ✉️
-La app no se conecta sola a Gmail: usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los correos de BancoEstado. A ti te pide permiso una vez y listo.
+Hay dos formas. La app las ofrece en **Pagos desde tu correo → Cambiar método de conexión**:
 
-### Paso a paso (5 minutos)
+### Opción A — "Conectar con Google" (recomendada, un clic para cada usuario)
+Usa **Google Identity Services + Gmail API** (permiso `gmail.readonly`). El token de acceso dura ~1 hora y no se guarda; la app consulta Gmail directo desde el navegador.
+
+Configuración **una sola vez** (dueña del proyecto):
+1. Crear un proyecto en https://console.cloud.google.com con una cuenta **personal** (no institucional/Workspace, para que permita usuarios de prueba externos).
+2. En https://console.cloud.google.com/auth/overview completar "Comenzar": nombre de app, correo, público **Externo**.
+3. En **Acceso a los datos** (https://console.cloud.google.com/auth/scopes) agregar el permiso `https://www.googleapis.com/auth/gmail.readonly`.
+4. En **Público** (https://console.cloud.google.com/auth/audience) agregar los correos en **Usuarios de prueba** (hasta 100 mientras la app esté en modo prueba).
+5. Habilitar la **Gmail API** en https://console.cloud.google.com/apis/library/gmail.googleapis.com.
+6. En **Clientes** (https://console.cloud.google.com/auth/clients) crear un cliente **Aplicación web** con origen JavaScript autorizado `https://noemifagerstromlinck.github.io`. Copiar el **ID de cliente** y ponerlo en `GOOGLE_CLIENT_ID` dentro de `index.html`. (El secreto del cliente NO se usa ni debe compartirse.)
+7. Publicar la app y listo.
+
+> Nota: para abrirla a cualquier persona sin lista de prueba, Google exige verificación de la app (permiso restringido de Gmail) con auditoría de seguridad. Para familia/amigos, el modo prueba con hasta 100 usuarios es suficiente.
+
+### Opción B — Apps Script (sin Google Cloud, cada usuario pega su script)
+Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los correos de BancoEstado.
+
+#### Paso a paso (5 minutos)
 1. Entra a https://script.google.com con tu cuenta de Gmail y toca **Nuevo proyecto**.
 2. Borra todo lo que aparece y pega el contenido de [`correo/Code.gs`](correo/Code.gs).
 3. En la primera línea del código cambia `CAMBIA_ESTE_TOKEN` por una clave secreta larga (ej: `uwu-finanzas-2027-abc123`). Anótala.
