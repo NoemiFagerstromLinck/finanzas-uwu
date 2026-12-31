@@ -55,6 +55,7 @@ Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los
 - **Pago combinado (ej: agua + luz):** al clasificar o anotar un pago, activa **Dividir en 2 grupos**. Eliges el grupo 1, el grupo 2 y cuánto va al grupo 2; el resto queda en el grupo 1 (con una vista previa de ambos montos). Se guardan dos gastos con el mismo correo de origen.
 - Toca **Anotar** en cualquier otro pago y se abre el formulario con el monto y la nota ya puestos; eliges el sobre y guardas.
 - Los pagos ya anotados quedan marcados para no duplicarlos.
+- **Descartar duplicados:** a veces un mismo pago llega en dos correos (ej: el aviso de BancoEstado y otro de Khipu). En la lista del correo toca **Descartar duplicado** (debajo del botón Anotar/Clasificar), o **Descartar duplicado** en la tarjeta de **Pagos por clasificar** en Resumen. Ese correo se guarda como descartado, no se anota y no vuelve a aparecer en Pendientes; si te equivocaste, en la lista del correo toca **Ver descartados → Restaurar**. Si dos pagos tienen el mismo monto y son de días cercanos, la app te pone *"¿posible duplicado?"* como pista.
 - **Revisión sola:** mientras la app está abierta (y al volver a ella), revisa cada ~4 minutos si llegaron correos nuevos de BancoEstado y anota/agrupa lo que corresponda. El token de Google dura ~1 hora; al expirar se reconecta en silencio (sin pedirte cuenta de nuevo, si sigues con la sesión de Google en el navegador).
 - El auto-tachado y las agrupaciones se guardan en el celular y no se repiten en cada consulta.
 

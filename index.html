@@ -105,6 +105,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .mail-amt{font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mail-add{border:none;background:var(--mint-soft);color:#146B50;border-radius:11px;padding:7px 10px;font-weight:700;font-size:11.5px;white-space:nowrap}
 .mail-add.done{background:var(--lav);color:var(--muted)}
+.mail-dismiss{border:none;background:none;color:var(--muted);font-size:10.5px;font-weight:700;padding:0 1px;text-decoration:underline;white-space:nowrap;line-height:1.3}
+.mail-row.dismissed{opacity:.62}
+.mail-row.dismissed .mail-sub{text-decoration:line-through}
+.pending-actions{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:none}
 
 .block{margin-top:28px}
 .block-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
@@ -515,6 +519,7 @@ function seed(){
     },
     expenses:[],
     pendingMails:[],
+    dismissedMails:[],
     offers:[],
     goals:[
       {id:'gl-gym', name:'Gym para Mille y yo', icon:'🏋️', target:100000, saved:0, dueMonth:'', done:false, note:'~$100.000 al mes entre los dos. Cuando empiecen, lo pasamos a gasto fijo del plan.'},
@@ -581,6 +586,7 @@ function loadState(){
 function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(err){} }
 let state = loadState();
 if(!Array.isArray(state.pendingMails)) state.pendingMails = [];
+if(!Array.isArray(state.dismissedMails)) state.dismissedMails = [];
 if(!Array.isArray(state.offers)) state.offers = [];
 if(!Array.isArray(state.goals)) state.goals = [];
 if(migrateAutoGroupedToPending(state) || ensureBilling(state)) save();
@@ -820,7 +826,9 @@ function renderResumen(){
   const pendingBlock = $('#pendingBlock');
   const pendingWrap = $('#pendingList');
   if(pendingBlock && pendingWrap){
+    const dismissedSet = dismissedIdSet();
     const pendingAll = (state.pendingMails || [])
+      .filter(p => !dismissedSet.has(p.id))
       .filter(p => p.month === currentMonth || (!p.month && inMonthWindow(p.date, currentMonth)))
       .sort((a,b) => String(b.date).localeCompare(String(a.date)));
     if(!pendingAll.length){
@@ -840,7 +848,10 @@ function renderResumen(){
             <span class="g-name">${esc(p.merchant || p.subject || 'Pago BancoEstado')}</span>
             <span class="g-sub">${when} · ${fmt(Number(p.amount))} · falta elegir grupo</span>
           </span>
-          <button class="mail-add" data-pending="${esc(p.id)}">Clasificar</button>
+          <span class="pending-actions">
+            <button class="mail-add" data-pending="${esc(p.id)}">Clasificar</button>
+            <button class="mail-dismiss" data-pending-dismiss="${esc(p.id)}">Descartar duplicado</button>
+          </span>
         </div>`;
       }).join('');
     }
@@ -1429,6 +1440,45 @@ function maybeNotify(){
 /* ============ correo (Google / Apps Script) ============ */
 let lastMailPayments = [];
 let mailShowAll = false;
+let mailShowDismissed = false;
+
+function dismissedIdSet(){
+  const out = new Set();
+  (Array.isArray(state.dismissedMails) ? state.dismissedMails : []).forEach(d => {
+    if(typeof d === 'string'){ out.add(d); return; }
+    if(d && d.id) out.add(d.id);
+  });
+  return out;
+}
+function dismissMail(mailId, info){
+  if(!mailId) return;
+  info = info || {};
+  state.dismissedMails = Array.isArray(state.dismissedMails) ? state.dismissedMails : [];
+  const already = dismissedIdSet().has(mailId);
+  if(!already){
+    state.dismissedMails.push({
+      id: mailId,
+      subject: String(info.subject || info.merchant || 'Correo descartado').slice(0, 140),
+      merchant: String(info.merchant || '').slice(0, 80),
+      amount: Number(info.amount) || 0,
+      date: info.date || new Date().toISOString()
+    });
+    if(state.dismissedMails.length > 300) state.dismissedMails = state.dismissedMails.slice(-300);
+  }
+  // Lo sacamos tambien de "Pagos por clasificar" para que no vuelva a aparecer
+  state.pendingMails = (state.pendingMails || []).filter(x => x.id !== mailId);
+  save();
+  renderAll();
+  if(isMailSheetOpen()) renderMailList();
+  toast('Descartado como duplicado · lo puedes restaurar en el correo ✨');
+}
+function restoreMail(mailId){
+  state.dismissedMails = (state.dismissedMails || []).filter(d => (typeof d === 'string' ? d : d && d.id) !== mailId);
+  save();
+  renderResumen();
+  if(isMailSheetOpen()) renderMailList();
+  toast('Correo restaurado ✨');
+}
 
 function mailConfigured(){ return !!(state.settings.mailUrl && state.settings.mailToken); }
 
@@ -1772,6 +1822,7 @@ function autoMatchPayments(payments){
   const result = {marked:[], pendingAdded:0};
   if(!Array.isArray(payments) || !payments.length) return result;
   const imported = new Set(state.importedMails || []);
+  const dismissed = dismissedIdSet();
   const pendingIds = new Set((state.pendingMails || []).map(x => x.id));
   const expenseMailIds = new Set((state.expenses || []).map(e => e.mailId).filter(Boolean));
   const skippedCands = monthSkipped(currentMonth).map(s => ({id:s.id, name:s.name, icon:s.icon, kind:'fijo'}));
@@ -1779,7 +1830,7 @@ function autoMatchPayments(payments){
   const monthExps = state.expenses.filter(e => e.month === currentMonth);
   state.pendingMails = Array.isArray(state.pendingMails) ? state.pendingMails : [];
   payments.forEach(p => {
-    if(!p || !p.id || imported.has(p.id) || pendingIds.has(p.id) || expenseMailIds.has(p.id)) return;
+    if(!p || !p.id || dismissed.has(p.id) || imported.has(p.id) || pendingIds.has(p.id) || expenseMailIds.has(p.id)) return;
     if(p.direction === 'in') return;
     if(!inMonthWindow(p.date, currentMonth)) return;
     const hay = ' ' + mailNorm([p.subject, p.merchant, p.hay].filter(Boolean).join(' ')) + ' ';
@@ -2139,13 +2190,15 @@ async function loadMailPayments(opts){
 function renderMailList(){
   const st = $('#sheetTitle');
   if(st) st.textContent = 'Pagos desde tu correo';
-  const allReady = lastMailPayments.filter(p => Number(p.amount) > 0);
+  const dismissedSet = dismissedIdSet();
+  const allReady = lastMailPayments.filter(p => Number(p.amount) > 0 && !dismissedSet.has(p.id));
   const win = monthWindow(currentMonth);
   const endDay = new Date(win.endEx.getTime() - 86400000);
   const inWindow = allReady.filter(p => inMonthWindow(p.date, currentMonth));
   const ready = mailShowAll ? allReady : inWindow;
   const imported = new Set(state.importedMails || []);
   const pendingSet = new Set((state.pendingMails || []).map(x => x.id));
+  const hasPossibleDup = p => allReady.some(q => q && q.id !== p.id && Number(q.amount) === Number(p.amount) && Math.abs((Date.parse(q.date) || 0) - (Date.parse(p.date) || 0)) <= 3 * 86400000);
   let html = mailShowAll
     ? `<p class="hint">Mostrando <b>todos</b> los pagos encontrados en los últimos 45 días.</p>`
     : `<p class="hint">Pagos de tu mes financiero (<b>${fmtDayMonth(win.start)} → ${fmtDayMonth(endDay)}</b>).</p>`;
@@ -2164,23 +2217,47 @@ function renderMailList(){
       const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
       const ic = p.type === 'Transferencia' ? '🔁' : (p.type === 'Compra' ? '🛒' : '💳');
       const btnLabel = done ? '✓ Anotado' : (isPending ? 'Clasificar' : 'Anotar');
+      const maybeDup = !done && hasPossibleDup(p);
       return `<div class="mail-row">
         <span class="cat-icon">${ic}</span>
         <span class="mail-info">
           <span class="mail-sub">${esc(p.subject || 'Correo BancoEstado')}</span>
-          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}${linkedTxt ? esc(linkedTxt) : ''}${isPending ? ' · por clasificar' : ''}</span>
+          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}${linkedTxt ? esc(linkedTxt) : ''}${isPending ? ' · por clasificar' : ''}${maybeDup ? ' · ¿posible duplicado?' : ''}</span>
         </span>
         <span class="mail-right">
           <span class="mail-amt">${fmt(Number(p.amount))}</span>
           <button class="mail-add ${done ? 'done' : ''}" data-mail="${idx}" ${done ? 'disabled' : ''}>${btnLabel}</button>
+          ${done ? '' : `<button class="mail-dismiss" data-dismiss="${idx}">Descartar duplicado</button>`}
         </span>
       </div>`;
     }).join('') + `</div>`;
   }
+  const dismissedList = Array.isArray(state.dismissedMails) ? state.dismissedMails.slice().reverse() : [];
   if(!mailShowAll && allReady.length > inWindow.length){
     html += `<button class="btn btn-ghost" id="mailShowAllBtn" style="margin-top:10px">Ver todos los recientes (${allReady.length})</button>`;
   }else if(mailShowAll && allReady.length > inWindow.length){
     html += `<button class="btn btn-ghost" id="mailShowAllBtn" style="margin-top:10px">Ver solo los de este mes (${inWindow.length})</button>`;
+  }
+  if(dismissedList.length){
+    html += `<button class="btn btn-ghost" id="mailDismissedBtn" style="margin-top:10px">${mailShowDismissed ? 'Ocultar' : 'Ver'} descartados (${dismissedList.length})</button>`;
+    if(mailShowDismissed){
+      html += `<div id="mailDismissedList" style="margin-top:6px">` + dismissedList.map(dm => {
+        const o = typeof dm === 'string' ? {id:dm, subject:'Correo descartado', amount:0, date:''} : dm;
+        const d = new Date(o.date);
+        const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
+        return `<div class="mail-row dismissed">
+          <span class="cat-icon">🗑️</span>
+          <span class="mail-info">
+            <span class="mail-sub">${esc(o.subject || 'Correo descartado')}</span>
+            <span class="mail-meta">${when}${o.merchant ? ' · ' + esc(o.merchant) : ''} · descartado como duplicado</span>
+          </span>
+          <span class="mail-right">
+            ${o.amount ? `<span class="mail-amt">${fmt(Number(o.amount))}</span>` : ''}
+            <button class="mail-add" data-restore-mail="${esc(o.id)}">Restaurar</button>
+          </span>
+        </div>`;
+      }).join('') + `</div>`;
+    }
   }
   html += `<button class="btn btn-ghost" id="mailSettingsBtn" style="margin-top:10px">Cambiar método de conexión</button>`;
   $('#sheetBody').innerHTML = html;
@@ -2188,6 +2265,9 @@ function renderMailList(){
   if(btnCfg) btnCfg.addEventListener('click', openMailConnectSheet);
   const btnAll = $('#mailShowAllBtn');
   if(btnAll) btnAll.addEventListener('click', () => { mailShowAll = !mailShowAll; renderMailList(); });
+  const btnDismissed = $('#mailDismissedBtn');
+  if(btnDismissed) btnDismissed.addEventListener('click', () => { mailShowDismissed = !mailShowDismissed; renderMailList(); });
+  $$('#mailDismissedList [data-restore-mail]').forEach(b => b.addEventListener('click', () => restoreMail(b.dataset.restoreMail)));
   $$('#mailList [data-mail]').forEach(b => b.addEventListener('click', () => {
     const p = ready[Number(b.dataset.mail)];
     if(!p) return;
@@ -2204,6 +2284,12 @@ function renderMailList(){
         ts: isNaN(ts) ? undefined : ts
       });
     }
+  }));
+  $$('#mailList [data-dismiss]').forEach(b => b.addEventListener('click', () => {
+    const p = ready[Number(b.dataset.dismiss)];
+    if(!p) return;
+    if(!confirm('¿Descartar este correo como duplicado? No se anotará ni volverá a aparecer en Pendientes.')) return;
+    dismissMail(p.id, p);
   }));
 }
 
@@ -2304,6 +2390,14 @@ $('#goalsList').addEventListener('click', e => {
   }
 });
 $('#pendingList').addEventListener('click', e => {
+  const dBtn = e.target.closest('[data-pending-dismiss]');
+  if(dBtn){
+    const pD = (state.pendingMails || []).find(x => x.id === dBtn.dataset.pendingDismiss);
+    if(!pD) return;
+    if(!confirm('¿Descartar este pago como duplicado? No se anotará ni volverá a aparecer en Pendientes.')) return;
+    dismissMail(pD.id, pD);
+    return;
+  }
   const b = e.target.closest('[data-pending]');
   if(!b) return;
   const p = (state.pendingMails || []).find(x => x.id === b.dataset.pending);
