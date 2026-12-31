@@ -932,6 +932,58 @@ function jsonpGet(base, timeoutMs){
 let googleToken = null;
 let googleTokenClient = null;
 let gisPromise = null;
+const GOOGLE_TOKEN_KEY = 'finanzas-uwu-google-token';
+
+function saveGoogleToken(token, expiresIn){
+  googleToken = token;
+  const secs = Number(expiresIn) || 3600;
+  try{
+    localStorage.setItem(GOOGLE_TOKEN_KEY, JSON.stringify({token, exp: Date.now() + Math.max(60, secs - 60) * 1000}));
+  }catch(e){}
+}
+function loadStoredGoogleToken(){
+  try{
+    const raw = localStorage.getItem(GOOGLE_TOKEN_KEY);
+    if(!raw) return null;
+    const o = JSON.parse(raw);
+    if(o && o.token && o.exp > Date.now()){
+      googleToken = o.token;
+      return o.token;
+    }
+    localStorage.removeItem(GOOGLE_TOKEN_KEY);
+  }catch(e){}
+  return null;
+}
+function clearGoogleToken(){
+  googleToken = null;
+  try{ localStorage.removeItem(GOOGLE_TOKEN_KEY); }catch(e){}
+}
+function isMobileOrStandalone(){
+  try{
+    if(window.matchMedia('(display-mode: standalone)').matches) return true;
+    if(window.matchMedia('(display-mode: minimal-ui)').matches) return true;
+    if(window.navigator.standalone === true) return true;
+    if(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')) return true;
+  }catch(e){}
+  return false;
+}
+function googleAuthUrl(){
+  const p = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: GOOGLE_REDIRECT_URI,
+    response_type: 'token',
+    scope: GOOGLE_SCOPE,
+    include_granted_scopes: 'true'
+  });
+  return 'https://accounts.google.com/o/oauth2/v2/auth?' + p.toString();
+}
+function startGoogleRedirect(){
+  showMailLoading('Abriendo Google…');
+  state.settings.mailMethod = 'google';
+  save();
+  // pequeña pausa para que se pinte el aviso antes de salir
+  setTimeout(() => { window.location.href = googleAuthUrl(); }, 60);
+}
 
 function showMailLoading(msg){
   const body = $('#sheetBody');
@@ -957,8 +1009,10 @@ function openMailConnectSheet(){
     <p class="hint">Elige cómo leer tus pagos de BancoEstado. La app solo lee correos que coincidan con BancoEstado y no comparte tus datos con nadie.</p>
     <button class="btn btn-primary" id="mailGoogleBtn" style="margin-top:16px">Conectar con Google</button>
     <p class="hint" style="margin-top:8px">Un clic: eliges tu cuenta, aceptas el permiso y listo. El acceso vence solo (~1 hora).</p>
-    <button class="btn btn-ghost" id="mailAppsScriptBtn" style="margin-top:14px">Usar Apps Script (avanzado)</button>`);
+    <button class="btn btn-ghost" id="mailRedirectBtn" style="margin-top:10px">Conectar con redirección (si no se abre la ventana)</button>
+    <button class="btn btn-ghost" id="mailAppsScriptBtn" style="margin-top:10px">Usar Apps Script (avanzado)</button>`);
   $('#mailGoogleBtn').addEventListener('click', connectGoogle);
+  $('#mailRedirectBtn').addEventListener('click', startGoogleRedirect);
   $('#mailAppsScriptBtn').addEventListener('click', openMailSettingsSheet);
 }
 
@@ -1000,7 +1054,7 @@ function initGoogleClient(){
     ux_mode: 'popup',
     callback: (resp) => {
       if(resp && resp.access_token){
-        googleToken = resp.access_token;
+        saveGoogleToken(resp.access_token, resp.expires_in);
         state.settings.mailMethod = 'google';
         save();
         fetchGmailPayments();
@@ -1011,7 +1065,7 @@ function initGoogleClient(){
     error_callback: (err) => {
       const t = err && err.type;
       if(t === 'popup_closed') mailError('Cerraste la ventana de Google antes de terminar. Toca "Conectar con Google" para reintentar.');
-      else if(t === 'popup_failed_to_open') mailError('El navegador bloqueó la ventana de Google. Si estás en la app instalada, ábrela desde el link en Chrome o revisa que los popups estén permitidos.');
+      else if(t === 'popup_failed_to_open') startGoogleRedirect();
       else mailError('Google no completó la conexión: ' + ((err && err.message) || t || 'error'));
     }
   });
@@ -1019,6 +1073,20 @@ function initGoogleClient(){
 }
 
 function connectGoogle(){
+  // Si ya hay un token guardado y vigente (ej: la conexión se hizo en otra pestaña), usarlo directo
+  const stored = loadStoredGoogleToken();
+  if(stored){
+    state.settings.mailMethod = 'google';
+    save();
+    showMailLoading();
+    fetchGmailPayments();
+    return;
+  }
+  // En celular/app instalada el popup de Google no funciona bien: mejor redirección completa
+  if(isMobileOrStandalone()){
+    startGoogleRedirect();
+    return;
+  }
   showMailLoading('Conectando con Google…');
   // Si el script de Google ya está cargado (va precargado en el <head>), abrimos el popup
   // de inmediato dentro del clic para que el navegador no lo bloquee.
@@ -1030,7 +1098,7 @@ function connectGoogle(){
   loadGis().then(() => {
     try{ initGoogleClient().requestAccessToken({prompt:''}); }
     catch(e){ mailError('No se pudo abrir Google: ' + (e.message || e)); }
-  }).catch(err => mailError('No se pudo cargar Google: ' + (err.message || err)));
+  }).catch(err => startGoogleRedirect());
 }
 
 function b64urlDecode(data){
@@ -1192,7 +1260,7 @@ async function fetchGmailMessage(id){
     headers: {Authorization: 'Bearer ' + googleToken}
   });
   if(res.status === 401){
-    googleToken = null;
+    clearGoogleToken();
     const err = new Error('La sesión de Google expiró. Toca "Conectar con Google" de nuevo.');
     err.unauthorized = true;
     throw err;
@@ -1209,7 +1277,7 @@ async function fetchGmailPayments(){
       headers: {Authorization: 'Bearer ' + googleToken}
     });
     if(listRes.status === 401){
-      googleToken = null;
+      clearGoogleToken();
       throw new Error('La sesión de Google expiró. Toca "Conectar con Google" de nuevo.');
     }
     if(!listRes.ok) throw new Error('Gmail respondió ' + listRes.status + '. Revisa que la Gmail API esté habilitada y que tu correo esté en usuarios de prueba.');
@@ -1471,24 +1539,30 @@ $('#fundEdit').addEventListener('click', () => {
   toast('Total del fondo actualizado');
 });
 
-/* ============ Google OAuth: vuelta del redirect (#access_token=...) ============ */
+/* ============ Google OAuth: vuelta del redirect (#access_token=... o ?access_token=...) ============ */
 function handleGoogleRedirect(){
-  const h = location.hash || '';
-  if(!h || h.length < 3) return;
-  const params = new URLSearchParams(h.replace(/^#/, ''));
-  const token = params.get('access_token');
-  const error = params.get('error');
+  const hp = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+  const sp = new URLSearchParams(location.search || '');
+  const token = hp.get('access_token') || sp.get('access_token');
+  const error = hp.get('error') || sp.get('error');
   if(!token && !error) return;
-  try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){}
+  const expIn = Number(hp.get('expires_in') || sp.get('expires_in') || 3600);
+  try{
+    ['access_token','token_type','expires_in','scope','authuser','prompt','error','error_description','state'].forEach(k => sp.delete(k));
+    const qs = sp.toString();
+    history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
+  }catch(e){}
   if(token){
-    googleToken = token;
+    saveGoogleToken(token, expIn);
     state.settings.mailMethod = 'google';
     save();
     openSheet('Pagos desde tu correo', `<p class="hint">Conectando con Google…</p><div class="empty" style="margin-top:14px">Cargando pagos ✉️</div>`);
     fetchGmailPayments();
   }else{
     openMailConnectSheet();
-    toast(error === 'access_denied' ? 'Cancelaste el permiso de Google' : 'Google devolvió un error: ' + error);
+    let msg = error === 'access_denied' ? 'Cancelaste el permiso de Google' : 'Google devolvió un error: ' + error;
+    if(error === 'redirect_uri_mismatch') msg += ' · falta registrar la URI de redireccionamiento en Google Cloud';
+    toast(msg);
   }
 }
 
