@@ -157,6 +157,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .plan-row.paid .amt{text-decoration:line-through;text-decoration-thickness:1.5px;color:var(--muted)}
 .plan-row.paid .kind{color:#146B50;font-weight:700}
 .plan-row.paid .cat-icon{filter:grayscale(.35);opacity:.8}
+.group-card{display:flex;align-items:center;gap:11px;padding:11px 12px;background:var(--surface);border-radius:16px;margin-bottom:7px}
+.group-card .cat-icon{width:36px;height:36px;border-radius:11px;font-size:16px}
+.group-card .info{flex:1;min-width:0}
+.group-card .g-name{display:block;font-weight:600;font-size:13.5px;line-height:1.25}
+.group-card .g-sub{display:block;font-size:11px;color:var(--muted)}
+.group-card .g-amt{font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .p-btn{width:32px;height:32px;border-radius:50%;border:none;background:var(--lav);color:var(--ink);font-size:13px;display:grid;place-items:center;flex:none}
 .p-btn.del{background:var(--danger-soft);color:var(--danger)}
 .plan-total{display:flex;justify-content:space-between;padding:12px 6px 0;font-size:13px;color:var(--muted);font-weight:600}
@@ -293,6 +299,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
       <section class="block">
         <div class="block-head"><h2>Tus sobres</h2><span>toca uno para anotar</span></div>
         <div id="categories"></div>
+      </section>
+
+      <section class="block" id="autoGroupsBlock" hidden>
+        <div class="block-head"><h2>Del correo sin sobre</h2><span>agrupados solitos</span></div>
+        <div id="autoGroups"></div>
       </section>
 
       <section class="block">
@@ -440,7 +451,7 @@ function seed(){
     },
     expenses:[],
     emergencyFund:0,
-    settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:''},
+    settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, autoSync:true},
     importedMails:[],
     uiMonth:'2027-01'
   };
@@ -608,6 +619,34 @@ function renderResumen(){
     </button>`;
   }).join('');
 
+  // gastos del correo agrupados solitos (sin sobre del plan)
+  const groupBlock = $('#autoGroupsBlock');
+  const groupWrap = $('#autoGroups');
+  if(groupBlock && groupWrap){
+    const groupExps = t.expenses.filter(e => AUTO_GROUPS.some(g => g.name === e.category));
+    if(!groupExps.length){
+      groupBlock.hidden = true;
+      groupWrap.innerHTML = '';
+    }else{
+      const byGroup = {};
+      groupExps.forEach(e => {
+        if(!byGroup[e.category]) byGroup[e.category] = {name:e.category, icon:e.icon || '🐜', total:0, count:0};
+        byGroup[e.category].total += e.amount;
+        byGroup[e.category].count += 1;
+      });
+      const groupsList = Object.values(byGroup).sort((a,b) => b.total - a.total);
+      groupBlock.hidden = false;
+      groupWrap.innerHTML = groupsList.map(g => `<div class="group-card">
+        <span class="cat-icon">${g.icon}</span>
+        <span class="info">
+          <span class="g-name">${esc(g.name)}</span>
+          <span class="g-sub">${g.count} gasto${g.count > 1 ? 's' : ''} detectado${g.count > 1 ? 's' : ''} del correo</span>
+        </span>
+        <span class="g-amt">${fmt(g.total)}</span>
+      </div>`).join('');
+    }
+  }
+
   // movimientos
   const movs = $('#movements');
   $('#movCount').textContent = t.expenses.length ? `${t.expenses.length} este mes` : '';
@@ -725,10 +764,11 @@ function openExpenseSheet(prefill){
   prefill = prefill || {};
   const items = outflowItems();
   const opts = items.map(it => `<option value="${esc(it.name)}" ${prefill.category === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · ${fmt(it.amount)}</option>`).join('');
+  const groupOpts = AUTO_GROUPS.map(g => `<option value="${esc(g.name)}" ${prefill.category === g.name ? 'selected' : ''}>${g.icon} ${esc(g.name)}</option>`).join('');
   openSheet('Anotar gasto', `
     <p class="hint">Se descuenta de tu presupuesto de ${monthLabel(currentMonth)}.</p>
     <form id="expenseForm">
-      <div class="field"><label for="expCat">¿En qué sobre?</label><select id="expCat" name="category" required>${opts}<option value="__other">💸 Otro gasto (sin sobre)</option></select></div>
+      <div class="field"><label for="expCat">¿En qué sobre?</label><select id="expCat" name="category" required>${opts}<optgroup label="Grupos sueltos (sin sobre)">${groupOpts}</optgroup><option value="__other">💸 Otro gasto (sin sobre)</option></select></div>
       <div class="field"><label for="expAmount">Monto</label><input id="expAmount" name="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 12990" required value="${prefill.amount || ''}"></div>
       <div class="field"><label for="expNote">Nota (opcional)</label><input id="expNote" name="note" type="text" maxlength="80" placeholder="Ej: almuerzo, super, bencina" value="${esc(prefill.note || '')}"></div>
       <button class="btn btn-primary" type="submit">Guardar gasto</button>
@@ -740,7 +780,7 @@ function openExpenseSheet(prefill){
     const amount = Math.round(Number(fd.get('amount')));
     if(!amount || amount <= 0){ toast('Escribe un monto válido'); return; }
     const items2 = outflowItems();
-    const found = items2.find(i => i.name === cat);
+    const found = items2.find(i => i.name === cat) || AUTO_GROUPS.find(g => g.name === cat);
     const category = cat === '__other' ? 'Otros' : cat;
     const icon = found ? found.icon : '💸';
     // guardamos el icono en el gasto para que no se pierda aunque cambie el plan
@@ -940,6 +980,9 @@ function saveGoogleToken(token, expiresIn){
   try{
     localStorage.setItem(GOOGLE_TOKEN_KEY, JSON.stringify({token, exp: Date.now() + Math.max(60, secs - 60) * 1000}));
   }catch(e){}
+  state.settings.googleConnected = true;
+  state.settings.mailMethod = 'google';
+  save();
 }
 function loadStoredGoogleToken(){
   try{
@@ -967,7 +1010,8 @@ function isMobileOrStandalone(){
   }catch(e){}
   return false;
 }
-function googleAuthUrl(){
+function googleAuthUrl(opts){
+  opts = opts || {};
   const p = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
     redirect_uri: GOOGLE_REDIRECT_URI,
@@ -975,20 +1019,23 @@ function googleAuthUrl(){
     scope: GOOGLE_SCOPE,
     include_granted_scopes: 'true'
   });
+  if(state.settings.googleEmail) p.set('login_hint', state.settings.googleEmail);
+  if(opts.silent) p.set('prompt', 'none');
   return 'https://accounts.google.com/o/oauth2/v2/auth?' + p.toString();
 }
-function startGoogleRedirect(){
-  showMailLoading('Abriendo Google…');
+function startGoogleRedirect(opts){
+  opts = opts || {};
+  const silent = !!opts.silent;
+  showMailLoading(silent ? 'Reconectando con Google…' : 'Abriendo Google…');
   state.settings.mailMethod = 'google';
   save();
+  try{ sessionStorage.setItem('finanzas-google-silent', silent ? '1' : '0'); }catch(e){}
   // pequeña pausa para que se pinte el aviso antes de salir
-  setTimeout(() => { window.location.href = googleAuthUrl(); }, 60);
+  setTimeout(() => { window.location.href = googleAuthUrl({silent}); }, 60);
 }
 
 function showMailLoading(msg){
-  const body = $('#sheetBody');
-  if(!body) return;
-  body.innerHTML = `<p class="hint">${esc(msg || 'Buscando correos de BancoEstado en tu Gmail…')}</p><div class="empty" style="margin-top:14px">Cargando pagos ✉️</div>`;
+  openSheet('Pagos desde tu correo', `<p class="hint">${esc(msg || 'Buscando correos de BancoEstado en tu Gmail…')}</p><div class="empty" style="margin-top:14px">Cargando pagos ✉️</div>`);
 }
 
 function mailError(msg){
@@ -1008,18 +1055,19 @@ function openMailConnectSheet(){
   openSheet('Conectar tu correo', `
     <p class="hint">Elige cómo leer tus pagos de BancoEstado. La app solo lee correos que coincidan con BancoEstado y no comparte tus datos con nadie.</p>
     <button class="btn btn-primary" id="mailGoogleBtn" style="margin-top:16px">Conectar con Google</button>
-    <p class="hint" style="margin-top:8px">Un clic: eliges tu cuenta, aceptas el permiso y listo. El acceso vence solo (~1 hora).</p>
+    <p class="hint" style="margin-top:8px">Un clic: eliges tu cuenta, aceptas el permiso y listo. Después se reconecta solito sin volver a pedirte la cuenta.</p>
     <button class="btn btn-ghost" id="mailRedirectBtn" style="margin-top:10px">Conectar con redirección (si no se abre la ventana)</button>
     <button class="btn btn-ghost" id="mailAppsScriptBtn" style="margin-top:10px">Usar Apps Script (avanzado)</button>`);
   $('#mailGoogleBtn').addEventListener('click', connectGoogle);
-  $('#mailRedirectBtn').addEventListener('click', startGoogleRedirect);
+  $('#mailRedirectBtn').addEventListener('click', () => startGoogleRedirect());
   $('#mailAppsScriptBtn').addEventListener('click', openMailSettingsSheet);
 }
 
 function openMailSheet(){
   const s = state.settings;
-  if(s.mailMethod === 'google'){
-    if(googleToken){ showMailLoading(); fetchGmailPayments(); }
+  if(s.mailMethod === 'google' || (!mailConfigured() && loadStoredGoogleToken())){
+    const stored = loadStoredGoogleToken();
+    if(stored){ googleToken = stored; showMailLoading(); fetchGmailPayments(); }
     else connectGoogle();
     return;
   }
@@ -1080,6 +1128,11 @@ function connectGoogle(){
     save();
     showMailLoading();
     fetchGmailPayments();
+    return;
+  }
+  // Si ya conectó antes, intentamos reconectar en silencio (sin pedir cuenta ni permiso)
+  if(state.settings.googleConnected || state.settings.googleEmail){
+    startGoogleRedirect({silent:true});
     return;
   }
   // En celular/app instalada el popup de Google no funciona bien: mejor redirección completa
@@ -1220,11 +1273,30 @@ function itemKeywords(name){
   base.split(' ').forEach(t => { if(t.length >= 5 && !MAIL_STOP_WORDS.has(t)) kws.push(t); });
   return Array.from(new Set(kws.filter(Boolean)));
 }
+/* Grupos automáticos para pagos del correo que no calzan con ningún gasto del plan */
+const AUTO_GROUPS = [
+  {name:'Comida extra', icon:'🍞', kws:['pan','panaderia','amasanderia','almacen','minimarket','kiosco','kiosko','botilleria','supermercado','super','lider','jumbo','tottus','santa isabel','unimarc','cugat','carniceria','verduleria','feria','fruteria','pasteleria','heladeria','colacion','almuerzo','once','cafe','restaurante','restaurant','sushi','pizza','empanada','comida','mercado','carrito','snack','dulces','golosina']},
+  {name:'Delivery y salidas', icon:'🛵', kws:['uber eats','rappi','pedidosya','cornershop','delivery','domicilio','bar','pub','discoteca','restobar','cafeteria','helado','salida','paseo']},
+  {name:'Entretención', icon:'🎬', kws:['cine','cinemark','cineplanet','netflix','spotify','disney','hbo','max','prime video','youtube','crunchyroll','steam','playstation','xbox','nintendo','juego','juegos','videojuego','boliche','bowling','karaoke','concierto','teatro','libro','libreria','manga','comic','entrada','entradas']},
+  {name:'Transporte extra', icon:'🚕', kws:['bencina','combustible','copec','shell','petrobras','terpel','peaje','autopista','tag','estacionamiento','metro','bip','bus','colectivo','taxi','uber','cabify','didi','mecanico','lavado','neumatico','repuesto']},
+  {name:'Salud y farmacia', icon:'💊', kws:['farmacia','cruz verde','salcobrand','ahumada','dr simi','medicamento','remedio','remedios','medico','doctor','doctora','clinica','dental','dentista','optica','examen','laboratorio','psicologo','kinesiologo']},
+  {name:'Compras y hogar', icon:'🛍️', kws:['sodimac','easy','construmart','homecenter','ikea','ferreteria','falabella','paris','ripley','hites','aliexpress','shein','temu','mercado libre','mercadolibre','amazon','ropa','zapatos','mueble','hogar','decoracion','regalo','peluqueria','perfumeria','belleza']},
+  {name:'Transferencias / envíos', icon:'🔁', kws:['transferencia','envio','giro']},
+  {name:'Hormiguitas / varios', icon:'🐜', kws:[]}
+];
+function inferAutoGroup(p, hay){
+  if(p.type === 'Transferencia') return AUTO_GROUPS.find(g => g.name.startsWith('Transferencias')) || AUTO_GROUPS[AUTO_GROUPS.length - 1];
+  for(let i = 0; i < AUTO_GROUPS.length - 1; i++){
+    const g = AUTO_GROUPS[i];
+    if(g.kws.some(k => hay.includes(' ' + mailNorm(k) + ' '))) return g;
+  }
+  return AUTO_GROUPS[AUTO_GROUPS.length - 1];
+}
 function autoMatchPayments(payments){
-  if(!Array.isArray(payments) || !payments.length) return [];
+  const result = {marked:[], grouped:[]};
+  if(!Array.isArray(payments) || !payments.length) return result;
   const imported = new Set(state.importedMails || []);
   const candidates = outflowItems().filter(i => (i.kind === 'fijo' || i.kind === 'especial') && Number(i.amount) > 0);
-  const marked = [];
   const monthExps = state.expenses.filter(e => e.month === currentMonth);
   payments.forEach(p => {
     if(!p || !p.id || imported.has(p.id)) return;
@@ -1232,27 +1304,52 @@ function autoMatchPayments(payments){
     if(!inMonthWindow(p.date, currentMonth)) return;
     const hay = ' ' + mailNorm([p.subject, p.merchant, p.hay].filter(Boolean).join(' ')) + ' ';
     if(hay.trim().length < 3) return;
+    const ts = Date.parse(p.date);
+    const note = (p.merchant || p.subject || 'Pago BancoEstado').slice(0,80);
     const match = candidates.find(it => {
       if(monthExps.some(e => e.category === it.name && (e.auto || e.mailId))) return false;
       return itemKeywords(it.name).some(kw => hay.includes(' ' + kw + ' '));
     });
-    if(!match) return;
-    const ts = Date.parse(p.date);
-    const exp = {
-      id: uid(), month: currentMonth, category: match.name, icon: match.icon,
-      amount: Number(p.amount), note: (p.merchant || p.subject || 'Pago BancoEstado').slice(0,80),
-      ts: isNaN(ts) ? Date.now() : ts, auto: true, mailId: p.id
-    };
+    let exp;
+    if(match){
+      exp = {
+        id: uid(), month: currentMonth, category: match.name, icon: match.icon,
+        amount: Number(p.amount), note,
+        ts: isNaN(ts) ? Date.now() : ts, auto: true, mailId: p.id
+      };
+      result.marked.push(match.name);
+    }else{
+      const grp = inferAutoGroup(p, hay);
+      exp = {
+        id: uid(), month: currentMonth, category: grp.name, icon: grp.icon,
+        amount: Number(p.amount), note,
+        ts: isNaN(ts) ? Date.now() : ts, auto: true, autoGroup: true, mailId: p.id
+      };
+      result.grouped.push(grp.name);
+    }
     state.expenses.push(exp);
     monthExps.push(exp);
     imported.add(p.id);
     state.importedMails = state.importedMails || [];
     state.importedMails.push(p.id);
     if(state.importedMails.length > 300) state.importedMails = state.importedMails.slice(-300);
-    marked.push(match.name);
   });
-  if(marked.length) save();
-  return marked;
+  if(result.marked.length || result.grouped.length) save();
+  return result;
+}
+function mailSyncToast(res){
+  const parts = [];
+  if(res.marked.length) parts.push(`${Array.from(new Set(res.marked)).join(', ')} ${res.marked.length > 1 ? 'pagados' : 'pagado'} ✓`);
+  if(res.grouped.length){
+    const names = Array.from(new Set(res.grouped));
+    parts.push(`agrupé ${res.grouped.length} gasto${res.grouped.length > 1 ? 's' : ''} (${names.slice(0,3).join(', ')}${names.length > 3 ? '…' : ''})`);
+  }
+  return parts.join(' · ');
+}
+function isMailSheetOpen(){
+  const ov = $('#overlay');
+  const st = $('#sheetTitle');
+  return !!(ov && ov.classList.contains('open') && st && /Pagos desde tu correo|Conectar tu correo/.test(st.textContent || ''));
 }
 
 async function fetchGmailMessage(id){
@@ -1269,10 +1366,35 @@ async function fetchGmailMessage(id){
   return res.json();
 }
 
-async function fetchGmailPayments(){
-  showMailLoading('Buscando correos de BancoEstado en tu Gmail…');
+async function rememberGoogleEmail(){
   try{
-    const q = encodeURIComponent('(from:bancoestado.cl OR from:bancoestado.com OR "BancoEstado" OR "Banco Estado") newer_than:45d -in:spam -in:trash');
+    if(!googleToken) return;
+    const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+      headers: {Authorization: 'Bearer ' + googleToken}
+    });
+    if(!res.ok) return;
+    const data = await res.json();
+    if(data && data.emailAddress && state.settings.googleEmail !== data.emailAddress){
+      state.settings.googleEmail = data.emailAddress;
+      save();
+    }
+  }catch(e){}
+}
+
+let lastMailFetchAt = 0;
+async function fetchGmailPayments(opts){
+  opts = opts || {};
+  const silent = !!opts.silent;
+  lastMailFetchAt = Date.now();
+  if(!silent) showMailLoading('Buscando correos de BancoEstado en tu Gmail…');
+  try{
+    const last = Number(state.settings.lastMailSync) || 0;
+    let timeQ = ' newer_than:45d';
+    if(silent && last && Date.now() - last < 40 * 86400000){
+      const afterSec = Math.floor((last - 2 * 86400000) / 1000);
+      timeQ = ` after:${afterSec}`;
+    }
+    const q = encodeURIComponent(`(from:bancoestado.cl OR from:bancoestado.com OR "BancoEstado" OR "Banco Estado")${timeQ} -in:spam -in:trash`);
     const listRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=40&q=${q}`, {
       headers: {Authorization: 'Bearer ' + googleToken}
     });
@@ -1312,20 +1434,31 @@ async function fetchGmailPayments(){
       });
     });
     payments.sort((a, b) => b.date.localeCompare(a.date));
-    lastMailPayments = payments;
-    mailShowAll = false;
-    const marked = autoMatchPayments(payments);
-    renderMailList();
-    if(marked.length){
+    // Mezclamos con lo ya cargado para que una consulta incremental no borre la lista vieja
+    const mergedMap = new Map();
+    (lastMailPayments || []).forEach(x => { if(x && x.id) mergedMap.set(x.id, x); });
+    payments.forEach(x => mergedMap.set(x.id, x));
+    lastMailPayments = Array.from(mergedMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+    state.settings.lastMailSync = Date.now();
+    save();
+    if(!silent) mailShowAll = false;
+    const res = autoMatchPayments(payments);
+    if(isMailSheetOpen()) renderMailList();
+    if(res.marked.length || res.grouped.length){
       renderAll();
-      toast(`${marked.join(', ')} ${marked.length > 1 ? 'pagados' : 'pagado'} ✓`);
+      toast(mailSyncToast(res));
     }
+    if(!state.settings.googleEmail) rememberGoogleEmail();
   }catch(err){
+    if(silent) return;
     mailError((err && err.message) || String(err));
   }
 }
 
-async function loadMailPayments(){
+async function loadMailPayments(opts){
+  opts = opts || {};
+  const silent = !!opts.silent;
+  lastMailFetchAt = Date.now();
   try{
     const url = state.settings.mailUrl.trim();
     const sep = url.includes('?') ? '&' : '?';
@@ -1333,14 +1466,17 @@ async function loadMailPayments(){
     const data = await jsonpGet(base, 25000);
     if(!data || !data.ok) throw new Error((data && data.error) ? data.error : 'Respuesta inválida');
     lastMailPayments = Array.isArray(data.payments) ? data.payments : [];
-    mailShowAll = false;
-    const marked = autoMatchPayments(lastMailPayments);
-    renderMailList();
-    if(marked.length){
+    state.settings.lastMailSync = Date.now();
+    save();
+    if(!silent) mailShowAll = false;
+    const res = autoMatchPayments(lastMailPayments);
+    if(isMailSheetOpen()) renderMailList();
+    if(res.marked.length || res.grouped.length){
       renderAll();
-      toast(`${marked.join(', ')} ${marked.length > 1 ? 'pagados' : 'pagado'} ✓`);
+      toast(mailSyncToast(res));
     }
   }catch(err){
+    if(silent) return;
     mailError('Revisa que la URL y el token del Apps Script estén bien, y que esté implementado como aplicación web con acceso «Cualquier persona». Detalle: ' + String((err && err.message) || err));
   }
 }
@@ -1357,7 +1493,7 @@ function renderMailList(){
   let html = mailShowAll
     ? `<p class="hint">Mostrando <b>todos</b> los pagos encontrados en los últimos 45 días. Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`
     : `<p class="hint">Pagos de tu mes financiero (<b>${fmtDayMonth(win.start)} → ${fmtDayMonth(endDay)}</b>). Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`;
-  html += `<p class="hint" style="margin-top:4px">Si un pago calza con un gasto fijo o especial de tu plan (ej: Claro), lo anoto y lo tacho solo ✓</p>`;
+  html += `<p class="hint" style="margin-top:4px">Si un pago calza con un gasto fijo o especial de tu plan (ej: Claro), lo anoto y lo tacho solo ✓. Si no calza con nada, lo agrupo solo (Comida extra, Entretención, Transporte, etc.) para que veas dónde se te va la plata.</p>`;
   if(!ready.length){
     html += allReady.length
       ? `<div class="empty" style="margin-top:14px">Encontré ${allReady.length} pagos, pero ninguno cae entre el ${fmtDayMonth(win.start)} y el ${fmtDayMonth(endDay)}. Puedes cambiar el inicio del mes en <b>Plan → Tu mes financiero</b> o ver todos los recientes abajo.</div>`
@@ -1547,6 +1683,11 @@ function handleGoogleRedirect(){
   const error = hp.get('error') || sp.get('error');
   if(!token && !error) return;
   const expIn = Number(hp.get('expires_in') || sp.get('expires_in') || 3600);
+  let silentTried = false;
+  try{
+    silentTried = sessionStorage.getItem('finanzas-google-silent') === '1';
+    sessionStorage.removeItem('finanzas-google-silent');
+  }catch(e){}
   try{
     ['access_token','token_type','expires_in','scope','authuser','prompt','error','error_description','state'].forEach(k => sp.delete(k));
     const qs = sp.toString();
@@ -1554,17 +1695,42 @@ function handleGoogleRedirect(){
   }catch(e){}
   if(token){
     saveGoogleToken(token, expIn);
-    state.settings.mailMethod = 'google';
-    save();
     openSheet('Pagos desde tu correo', `<p class="hint">Conectando con Google…</p><div class="empty" style="margin-top:14px">Cargando pagos ✉️</div>`);
     fetchGmailPayments();
   }else{
+    // Si intentamos reconectar en silencio y Google pidió interacción, hacemos el flujo normal una vez
+    if(silentTried && /interaction_required|login_required|consent_required/.test(error || '')){
+      startGoogleRedirect({silent:false});
+      return;
+    }
     openMailConnectSheet();
     let msg = error === 'access_denied' ? 'Cancelaste el permiso de Google' : 'Google devolvió un error: ' + error;
     if(error === 'redirect_uri_mismatch') msg += ' · falta registrar la URI de redireccionamiento en Google Cloud';
     toast(msg);
   }
 }
+
+/* ============ Revisión automática de correos nuevos ============ */
+let mailSyncing = false;
+function autoSyncMail(){
+  if(mailSyncing) return;
+  if(!state.settings.autoSync) return;
+  if(document.visibilityState !== 'visible') return;
+  if(Date.now() - lastMailFetchAt < 30000) return;
+  if(state.settings.mailMethod === 'appsScript' && mailConfigured()){
+    mailSyncing = true;
+    loadMailPayments({silent:true}).finally(() => { mailSyncing = false; });
+    return;
+  }
+  const tok = loadStoredGoogleToken();
+  if(tok && state.settings.mailMethod !== 'appsScript'){
+    mailSyncing = true;
+    fetchGmailPayments({silent:true}).finally(() => { mailSyncing = false; });
+  }
+}
+setInterval(autoSyncMail, 240000);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') autoSyncMail(); });
+window.addEventListener('load', () => { setTimeout(autoSyncMail, 1500); });
 
 /* ============ PWA: service worker, notificaciones, compartir ============ */
 if('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')){
