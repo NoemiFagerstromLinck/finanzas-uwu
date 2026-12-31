@@ -152,6 +152,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .plan-row .name{display:block;font-weight:600;font-size:13.5px;line-height:1.25}
 .plan-row .kind{display:block;font-size:11px;color:var(--muted)}
 .plan-row .amt{font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.plan-row.paid{background:linear-gradient(0deg, rgba(20,107,80,.04), rgba(20,107,80,.04)), var(--surface)}
+.plan-row.paid .name{text-decoration:line-through;text-decoration-thickness:1.5px;color:var(--muted)}
+.plan-row.paid .amt{text-decoration:line-through;text-decoration-thickness:1.5px;color:var(--muted)}
+.plan-row.paid .kind{color:#146B50;font-weight:700}
+.plan-row.paid .cat-icon{filter:grayscale(.35);opacity:.8}
 .p-btn{width:32px;height:32px;border-radius:50%;border:none;background:var(--lav);color:var(--ink);font-size:13px;display:grid;place-items:center;flex:none}
 .p-btn.del{background:var(--danger-soft);color:var(--danger)}
 .plan-total{display:flex;justify-content:space-between;padding:12px 6px 0;font-size:13px;color:var(--muted);font-weight:600}
@@ -634,6 +639,7 @@ function renderPlan(){
   const endDay = new Date(win.endEx.getTime() - 86400000);
   $('#finStartLabel').textContent = `Del ${fmtDayMonth(win.start)} al ${fmtDayMonth(endDay)} · toca para cambiar`;
   const kinds = ['ingreso','fijo','variable','especial','ahorro'];
+  const monthExps = monthExpenses(currentMonth);
   let html = '';
   kinds.forEach(kind => {
     const list = items.filter(i => i.kind === kind);
@@ -641,16 +647,20 @@ function renderPlan(){
     const total = list.reduce((s,i) => s + i.amount, 0);
     html += `<div class="plan-group">
       <h3>${KIND_LABEL[kind]}</h3>
-      ${list.map(it => `<div class="plan-row">
+      ${list.map(it => {
+        const isPaid = (kind === 'fijo' || kind === 'especial') && monthExps.some(e => e.category === it.name && (e.auto || e.mailId));
+        const kindTxt = it.kind === 'variable' ? 'Presupuesto del mes' : (it.kind === 'fijo' ? 'Gasto fijo' : (it.kind === 'ingreso' ? 'Ingreso' : (it.kind === 'ahorro' ? 'Apartar este mes' : 'Gasto puntual')));
+        return `<div class="plan-row ${isPaid ? 'paid' : ''}">
         <span class="cat-icon">${it.icon}</span>
         <span class="info">
           <span class="name">${esc(it.name)}</span>
-          <span class="kind">${it.kind === 'variable' ? 'Presupuesto del mes' : (it.kind === 'fijo' ? 'Gasto fijo' : (it.kind === 'ingreso' ? 'Ingreso' : (it.kind === 'ahorro' ? 'Apartar este mes' : 'Gasto puntual')))}</span>
+          <span class="kind">${isPaid ? '✓ Pagado (detectado en tu correo)' : kindTxt}</span>
         </span>
         <span class="amt">${fmt(it.amount)}</span>
         <button class="p-btn" data-edit="${it.id}" aria-label="Editar monto">✎</button>
         ${it.source === 'custom' ? `<button class="p-btn del" data-delitem="${it.id}" aria-label="Borrar">✕</button>` : ''}
-      </div>`).join('')}
+      </div>`;
+      }).join('')}
       <div class="plan-total"><span>Total ${KIND_LABEL[kind].toLowerCase()}</span><b>${fmt(total)}</b></div>
     </div>`;
   });
@@ -1116,6 +1126,67 @@ function parsearPagoJS(subject, body){
   return {amount, type, merchant, direction};
 }
 
+/* ============ auto-match: correo de pago → tachar ítem del plan ============ */
+const MAIL_STOP_WORDS = new Set(['de','del','la','el','los','las','y','para','por','con','sin','mes','pago','pagos','gasto','gastos','fondo','emergencia','ahorro','deuda','tarjeta','credito','servicio','servicios']);
+const MAIL_SYNONYMS = [
+  {keys:['claro'], match:['claro']},
+  {keys:['wom'], match:['wom']},
+  {keys:['luz','electric'], match:['luz','chilquinta','enel','cge','frontel','saesa','luz osorno','electricidad']},
+  {keys:['agua'], match:['agua','aguas andinas','aguas del valle','smapa','esval','essbio','nuevosur']},
+  {keys:['arriendo'], match:['arriendo','arrendatario']},
+  {keys:['universidad'], match:['universidad','andres bello','unab','duoc','usach','puc','u de chile']},
+  {keys:['suscripcion'], match:['netflix','spotify','disney','hbo','prime video','youtube premium','crunchyroll']},
+  {keys:['cmr'], match:['cmr','falabella']},
+  {keys:['steam'], match:['steam']}
+];
+function mailNorm(s){
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+}
+function itemKeywords(name){
+  const base = mailNorm(String(name || '').replace(/\([^)]*\)/g, ' '));
+  const kws = [];
+  MAIL_SYNONYMS.forEach(s => {
+    if(s.keys.some(k => base.includes(k))) s.match.forEach(m => kws.push(mailNorm(m)));
+  });
+  if(base) kws.push(base);
+  base.split(' ').forEach(t => { if(t.length >= 5 && !MAIL_STOP_WORDS.has(t)) kws.push(t); });
+  return Array.from(new Set(kws.filter(Boolean)));
+}
+function autoMatchPayments(payments){
+  if(!Array.isArray(payments) || !payments.length) return [];
+  const imported = new Set(state.importedMails || []);
+  const candidates = outflowItems().filter(i => (i.kind === 'fijo' || i.kind === 'especial') && Number(i.amount) > 0);
+  const marked = [];
+  const monthExps = state.expenses.filter(e => e.month === currentMonth);
+  payments.forEach(p => {
+    if(!p || !p.id || imported.has(p.id)) return;
+    if(p.direction === 'in') return;
+    if(!inMonthWindow(p.date, currentMonth)) return;
+    const hay = ' ' + mailNorm([p.subject, p.merchant, p.hay].filter(Boolean).join(' ')) + ' ';
+    if(hay.trim().length < 3) return;
+    const match = candidates.find(it => {
+      if(monthExps.some(e => e.category === it.name && (e.auto || e.mailId))) return false;
+      return itemKeywords(it.name).some(kw => hay.includes(' ' + kw + ' '));
+    });
+    if(!match) return;
+    const ts = Date.parse(p.date);
+    const exp = {
+      id: uid(), month: currentMonth, category: match.name, icon: match.icon,
+      amount: Number(p.amount), note: (p.merchant || p.subject || 'Pago BancoEstado').slice(0,80),
+      ts: isNaN(ts) ? Date.now() : ts, auto: true, mailId: p.id
+    };
+    state.expenses.push(exp);
+    monthExps.push(exp);
+    imported.add(p.id);
+    state.importedMails = state.importedMails || [];
+    state.importedMails.push(p.id);
+    if(state.importedMails.length > 300) state.importedMails = state.importedMails.slice(-300);
+    marked.push(match.name);
+  });
+  if(marked.length) save();
+  return marked;
+}
+
 async function fetchGmailMessage(id){
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, {
     headers: {Authorization: 'Bearer ' + googleToken}
@@ -1168,13 +1239,19 @@ async function fetchGmailPayments(){
         amount: parsed.amount,
         type: parsed.type,
         merchant: parsed.merchant,
-        direction: parsed.direction
+        direction: parsed.direction,
+        hay: (subject + ' ' + parsed.merchant + ' ' + body).slice(0, 12000)
       });
     });
     payments.sort((a, b) => b.date.localeCompare(a.date));
     lastMailPayments = payments;
     mailShowAll = false;
+    const marked = autoMatchPayments(payments);
     renderMailList();
+    if(marked.length){
+      renderAll();
+      toast(`${marked.join(', ')} ${marked.length > 1 ? 'pagados' : 'pagado'} ✓`);
+    }
   }catch(err){
     mailError((err && err.message) || String(err));
   }
@@ -1189,7 +1266,12 @@ async function loadMailPayments(){
     if(!data || !data.ok) throw new Error((data && data.error) ? data.error : 'Respuesta inválida');
     lastMailPayments = Array.isArray(data.payments) ? data.payments : [];
     mailShowAll = false;
+    const marked = autoMatchPayments(lastMailPayments);
     renderMailList();
+    if(marked.length){
+      renderAll();
+      toast(`${marked.join(', ')} ${marked.length > 1 ? 'pagados' : 'pagado'} ✓`);
+    }
   }catch(err){
     mailError('Revisa que la URL y el token del Apps Script estén bien, y que esté implementado como aplicación web con acceso «Cualquier persona». Detalle: ' + String((err && err.message) || err));
   }
@@ -1207,6 +1289,7 @@ function renderMailList(){
   let html = mailShowAll
     ? `<p class="hint">Mostrando <b>todos</b> los pagos encontrados en los últimos 45 días. Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`
     : `<p class="hint">Pagos de tu mes financiero (<b>${fmtDayMonth(win.start)} → ${fmtDayMonth(endDay)}</b>). Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`;
+  html += `<p class="hint" style="margin-top:4px">Si un pago calza con un gasto fijo o especial de tu plan (ej: Claro), lo anoto y lo tacho solo ✓</p>`;
   if(!ready.length){
     html += allReady.length
       ? `<div class="empty" style="margin-top:14px">Encontré ${allReady.length} pagos, pero ninguno cae entre el ${fmtDayMonth(win.start)} y el ${fmtDayMonth(endDay)}. Puedes cambiar el inicio del mes en <b>Plan → Tu mes financiero</b> o ver todos los recientes abajo.</div>`
@@ -1214,6 +1297,7 @@ function renderMailList(){
   }else{
     html += `<div id="mailList">` + ready.map((p, idx) => {
       const done = imported.has(p.id);
+      const linked = state.expenses.find(e => e.mailId === p.id);
       const d = new Date(p.date);
       const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
       const ic = p.type === 'Transferencia' ? '🔁' : (p.type === 'Compra' ? '🛒' : '💳');
@@ -1221,7 +1305,7 @@ function renderMailList(){
         <span class="cat-icon">${ic}</span>
         <span class="mail-info">
           <span class="mail-sub">${esc(p.subject || 'Correo BancoEstado')}</span>
-          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}</span>
+          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}${linked ? ' · ✓ ' + esc(linked.category) : ''}</span>
         </span>
         <span class="mail-right">
           <span class="mail-amt">${fmt(Number(p.amount))}</span>

@@ -50,8 +50,10 @@ Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los
 
 ### Cómo se usa
 - En la app toca **Pagos desde tu correo**: aparecen los pagos detectados en los últimos 45 días con su **monto exacto**.
-- Toca **Anotar** en el pago que corresponda y se abre el formulario con el monto y la nota ya puestos; eliges el sobre y guardas.
+- **Automático:** si un pago calza con un gasto fijo o especial de tu plan (ej: Claro, Wom, Luz, Agua, Arriendo, Universidad, Suscripciones, CMR, Steam), la app lo anota con su monto real y deja el ítem **tachado como ✓ Pagado** en la pestaña Plan.
+- Toca **Anotar** en cualquier otro pago y se abre el formulario con el monto y la nota ya puestos; eliges el sobre y guardas.
 - Los pagos ya anotados quedan marcados para no duplicarlos.
+- El auto-tachado solo corre al consultar los correos (tocas "Pagos desde tu correo"); se guarda en el celular y no se repite en cada consulta.
 
 ### Si no detecta bien los montos
 - Ejecuta la función `probar` en el editor de Apps Script (arriba, botón **Ejecutar**) y revisa el registro (*Ejecuciones*) para ver qué correos encontró.
