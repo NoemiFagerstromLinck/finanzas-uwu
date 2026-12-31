@@ -930,34 +930,43 @@ function loadGis(){
   return gisPromise;
 }
 
+function initGoogleClient(){
+  if(googleTokenClient) return googleTokenClient;
+  googleTokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: GOOGLE_CLIENT_ID,
+    scope: GOOGLE_SCOPE,
+    ux_mode: 'popup',
+    callback: (resp) => {
+      if(resp && resp.access_token){
+        googleToken = resp.access_token;
+        state.settings.mailMethod = 'google';
+        save();
+        fetchGmailPayments();
+      }else{
+        mailError('No se completó la conexión con Google.');
+      }
+    },
+    error_callback: (err) => {
+      const t = err && err.type;
+      if(t === 'popup_closed') mailError('Cerraste la ventana de Google antes de terminar. Toca "Conectar con Google" para reintentar.');
+      else if(t === 'popup_failed_to_open') mailError('El navegador bloqueó la ventana de Google. Si estás en la app instalada, ábrela desde el link en Chrome o revisa que los popups estén permitidos.');
+      else mailError('Google no completó la conexión: ' + ((err && err.message) || t || 'error'));
+    }
+  });
+  return googleTokenClient;
+}
+
 function connectGoogle(){
   showMailLoading('Conectando con Google…');
+  // Si el script de Google ya está cargado (va precargado en el <head>), abrimos el popup
+  // de inmediato dentro del clic para que el navegador no lo bloquee.
+  if(window.google && google.accounts && google.accounts.oauth2){
+    try{ initGoogleClient().requestAccessToken({prompt:''}); }
+    catch(e){ mailError('No se pudo abrir Google: ' + (e.message || e)); }
+    return;
+  }
   loadGis().then(() => {
-    if(!googleTokenClient){
-      googleTokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_CLIENT_ID,
-        scope: GOOGLE_SCOPE,
-        ux_mode: 'redirect',
-        redirect_uri: GOOGLE_REDIRECT_URI,
-        callback: (resp) => {
-          if(resp && resp.access_token){
-            googleToken = resp.access_token;
-            state.settings.mailMethod = 'google';
-            save();
-            fetchGmailPayments();
-          }else{
-            mailError('No se completó la conexión con Google.');
-          }
-        },
-        error_callback: (err) => {
-          const t = err && err.type;
-          if(t === 'popup_closed') mailError('Cerraste la ventana de Google antes de terminar.');
-          else if(t === 'popup_failed_to_open') mailError('El navegador bloqueó la ventana de Google. Revisa que los popups estén permitidos para esta app.');
-          else mailError('Google no completó la conexión: ' + ((err && err.message) || t || 'error'));
-        }
-      });
-    }
-    try{ googleTokenClient.requestAccessToken({prompt:''}); }
+    try{ initGoogleClient().requestAccessToken({prompt:''}); }
     catch(e){ mailError('No se pudo abrir Google: ' + (e.message || e)); }
   }).catch(err => mailError('No se pudo cargar Google: ' + (err.message || err)));
 }
