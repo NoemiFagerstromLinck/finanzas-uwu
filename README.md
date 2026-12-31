@@ -57,6 +57,14 @@ Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los
 - **Revisión sola:** mientras la app está abierta (y al volver a ella), revisa cada ~4 minutos si llegaron correos nuevos de BancoEstado y anota/agrupa lo que corresponda. El token de Google dura ~1 hora; al expirar se reconecta en silencio (sin pedirte cuenta de nuevo, si sigues con la sesión de Google en el navegador).
 - El auto-tachado y las agrupaciones se guardan en el celular y no se repiten en cada consulta.
 
+### Gastos fijos que se pagan cada cierto tiempo (ej: luz cada 2 meses)
+- En **Plan** toca ✎ en un gasto fijo (por ejemplo **Luz**).
+- En **¿Cada cuánto se paga?** elige *Cada 2 meses (uno sí, uno no)*, *Cada 3*, *Cada 4* o *Cada 6*.
+- Elige **¿En qué mes te toca pagar?** (ej: Enero 2027) y el monto de la **cuenta completa** cuando toca (ej: $150.000).
+- En los meses que sí toca aparece el gasto con la cuenta completa; en los que no toca **no aparece** en el plan ni en los sobres, y en **Plan** queda una sección **"Este mes no se paga"** con el aviso de cuándo te vuelve a tocar. En Resumen sale el aviso *"Este mes no pagas: 💡 Luz (te toca en Mar)"*.
+- Por defecto **Luz** viene cada 2 meses desde enero 2027 (enero paga, febrero no, marzo paga…), usando $75.000 × 2 = $150.000; puedes cambiar el monto al valor real de tu cuenta o cambiar la frecuencia de cualquier fijo cuando quieras.
+- Si llega un correo de pago de ese gasto en un mes que "no tocaba", la app igual lo detecta y lo anota (y en Plan aparece ✓ Pagado este mes).
+
 ### Si no detecta bien los montos
 - Ejecuta la función `probar` en el editor de Apps Script (arriba, botón **Ejecutar**) y revisa el registro (*Ejecuciones*) para ver qué correos encontró.
 - Si tu correo de BancoEstado no viene de `bancoestado.cl` o cambia el formato, se ajusta el buscador/parser en `correo/Code.gs`.

@@ -157,6 +157,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .plan-row.paid .amt{text-decoration:line-through;text-decoration-thickness:1.5px;color:var(--muted)}
 .plan-row.paid .kind{color:#146B50;font-weight:700}
 .plan-row.paid .cat-icon{filter:grayscale(.35);opacity:.8}
+.plan-row.skipped{opacity:.72}
+.plan-row.skipped.paid{opacity:1}
 .group-card{display:flex;align-items:center;gap:11px;padding:11px 12px;background:var(--surface);border-radius:16px;margin-bottom:7px}
 .group-card .cat-icon{width:36px;height:36px;border-radius:11px;font-size:16px}
 .group-card .info{flex:1;min-width:0}
@@ -304,6 +306,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
       <section class="block">
         <div class="block-head"><h2>Tus sobres</h2><span>toca uno para anotar</span></div>
         <div id="categories"></div>
+        <p class="plan-note" id="skippedNote" hidden></p>
       </section>
 
       <section class="block" id="autoGroupsBlock" hidden>
@@ -456,8 +459,10 @@ function seed(){
     },
     expenses:[],
     pendingMails:[],
+    // Cada cuántos meses se paga un gasto fijo (ej: luz cada 2 meses desde enero)
+    billing:{'fx-3':{every:2, start:'2027-01'}},
     emergencyFund:0,
-    settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, autoSync:true},
+    settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, autoSync:true, billingDefaultDone:true},
     importedMails:[],
     uiMonth:'2027-01'
   };
@@ -487,6 +492,19 @@ function migrateAutoGroupedToPending(st){
   st.expenses = st.expenses.filter(e => !(e && e.autoGroup && e.mailId));
   return true;
 }
+function ensureBilling(st){
+  let changed = false;
+  if(!st.billing || typeof st.billing !== 'object'){ st.billing = {}; changed = true; }
+  st.settings = st.settings || {};
+  if(!st.settings.billingDefaultDone){
+    // Para estados ya guardados: la luz pasa a pagarse cada 2 meses (enero sí, febrero no...)
+    const luz = (st.fixed || []).find(f => /luz/i.test(String(f.name || '')));
+    if(luz && !st.billing[luz.id]){ st.billing[luz.id] = {every:2, start:'2027-01'}; }
+    st.settings.billingDefaultDone = true;
+    changed = true;
+  }
+  return changed;
+}
 function loadState(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
@@ -495,13 +513,14 @@ function loadState(){
     if(!parsed || parsed.version !== 1) return seed();
     const st = Object.assign(seed(), parsed, {settings:Object.assign(seed().settings, parsed.settings || {})});
     migrateAutoGroupedToPending(st);
+    ensureBilling(st);
     return st;
   }catch(err){ return seed(); }
 }
 function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(err){} }
 let state = loadState();
 if(!Array.isArray(state.pendingMails)) state.pendingMails = [];
-if(migrateAutoGroupedToPending(state)) save();
+if(migrateAutoGroupedToPending(state) || ensureBilling(state)) save();
 let currentMonth = MONTHS.includes(state.uiMonth) ? state.uiMonth : '2027-01';
 let currentTab = 'resumen';
 
@@ -524,6 +543,39 @@ function monthShort(key){
 }
 
 /* ============ modelo del mes ============ */
+function billingOf(id){
+  const b = state.billing && state.billing[id];
+  const every = b ? Math.round(Number(b.every) || 1) : 1;
+  if(every <= 1) return null;
+  return {every, start: MONTHS.includes(b.start) ? b.start : MONTHS[0]};
+}
+function paysInMonth(id, key){
+  const b = billingOf(id);
+  if(!b) return true;
+  const idx = MONTHS.indexOf(key);
+  const startIdx = MONTHS.indexOf(b.start);
+  return (((idx - startIdx) % b.every) + b.every) % b.every === 0;
+}
+function nextPayMonth(key, id){
+  const b = billingOf(id);
+  if(!b) return '';
+  const idx = MONTHS.indexOf(key);
+  for(let i = idx + 1; i < MONTHS.length; i++){
+    if(paysInMonth(id, MONTHS[i])) return monthShort(MONTHS[i]);
+  }
+  return '';
+}
+function billingPreview(startKey, every){
+  every = Math.round(Number(every) || 1);
+  if(every <= 1) return 'Se paga todos los meses.';
+  const startIdx = Math.max(0, MONTHS.indexOf(startKey));
+  const pay = [], skip = [];
+  MONTHS.forEach((k, i) => {
+    const cyc = (((i - startIdx) % every) + every) % every;
+    (cyc === 0 ? pay : skip).push(monthShort(k));
+  });
+  return `Paga: ${pay.join(', ')} · No paga: ${skip.join(', ')}`;
+}
 function monthData(key){
   const m = state.months[key] || {};
   const ov = m.overrides || {};
@@ -534,7 +586,16 @@ function monthData(key){
   };
   add({id:'base-income', name:'Sueldos', amount:state.baseIncome, icon:'💼'}, 'ingreso', 'base');
   (m.extras || []).forEach(e => add(e, 'ingreso', 'custom'));
-  state.fixed.forEach(f => add(f, 'fijo', 'fixed'));
+  state.fixed.forEach(f => {
+    const b = billingOf(f.id);
+    if(b){
+      if(!paysInMonth(f.id, key)) return; // este mes no se paga
+      const base = ov[f.id] !== undefined ? Number(ov[f.id]) : Number(f.amount) * b.every;
+      items.push({id:f.id, name:f.name, amount:base, kind:'fijo', source:'fixed', icon:f.icon || KIND_ICON.fijo, every:b.every});
+      return;
+    }
+    add(f, 'fijo', 'fixed');
+  });
   state.variable.forEach(v => add(v, 'variable', 'variable'));
   (m.specials || []).forEach(s => add(s, 'especial', 'custom'));
   (m.savings || []).forEach(s => add(s, 'ahorro', 'custom'));
@@ -542,6 +603,18 @@ function monthData(key){
     add({id:'sv-default', name:'Ahorro al fondo', amount:875000, icon:'🐷'}, 'ahorro', 'template');
   }
   return items;
+}
+function monthSkipped(key){
+  const out = [];
+  (state.fixed || []).forEach(f => {
+    const b = billingOf(f.id);
+    if(!b || paysInMonth(f.id, key)) return;
+    out.push({
+      id:f.id, name:f.name, icon:f.icon || KIND_ICON.fijo, every:b.every,
+      fullAmount:Number(f.amount) * b.every, nextPay:nextPayMonth(key, f.id)
+    });
+  });
+  return out;
 }
 function parseLocalDate(str){
   const [y, m, d] = String(str).split('-').map(Number);
@@ -653,6 +726,22 @@ function renderResumen(){
     </button>`;
   }).join('');
 
+  // aviso de fijos que este mes no se pagan (ej: luz bimestral)
+  const skNote = $('#skippedNote');
+  if(skNote){
+    const skipped = monthSkipped(currentMonth);
+    if(skipped.length){
+      skNote.hidden = false;
+      skNote.innerHTML = 'Este mes no pagas: ' + skipped.map(s => {
+        const paid = t.expenses.some(e => e.category === s.name);
+        return `<b>${s.icon} ${esc(s.name)}</b>${paid ? ' ✓ pagado' : (s.nextPay ? ` (te toca en ${s.nextPay})` : '')}`;
+      }).join(' · ');
+    }else{
+      skNote.hidden = true;
+      skNote.innerHTML = '';
+    }
+  }
+
   // pagos del correo que faltan por clasificar (ella elige grupo y nota)
   const pendingBlock = $('#pendingBlock');
   const pendingWrap = $('#pendingList');
@@ -752,7 +841,7 @@ function renderPlan(){
       <h3>${KIND_LABEL[kind]}</h3>
       ${list.map(it => {
         const isPaid = (kind === 'fijo' || kind === 'especial') && monthExps.some(e => e.category === it.name && (e.auto || e.mailId));
-        const kindTxt = it.kind === 'variable' ? 'Presupuesto del mes' : (it.kind === 'fijo' ? 'Gasto fijo' : (it.kind === 'ingreso' ? 'Ingreso' : (it.kind === 'ahorro' ? 'Apartar este mes' : 'Gasto puntual')));
+        const kindTxt = it.kind === 'variable' ? 'Presupuesto del mes' : (it.kind === 'fijo' ? (it.every > 1 ? `Gasto fijo · cada ${it.every} meses (cuenta completa)` : 'Gasto fijo') : (it.kind === 'ingreso' ? 'Ingreso' : (it.kind === 'ahorro' ? 'Apartar este mes' : 'Gasto puntual')));
         return `<div class="plan-row ${isPaid ? 'paid' : ''}">
         <span class="cat-icon">${it.icon}</span>
         <span class="info">
@@ -767,6 +856,28 @@ function renderPlan(){
       <div class="plan-total"><span>Total ${KIND_LABEL[kind].toLowerCase()}</span><b>${fmt(total)}</b></div>
     </div>`;
   });
+  // fijos que este mes no se pagan (ej: luz bimestral)
+  const skipped = monthSkipped(currentMonth);
+  if(skipped.length){
+    html += `<div class="plan-group">
+      <h3>Este mes no se paga</h3>
+      ${skipped.map(s => {
+        const paid = monthExps.some(e => e.category === s.name);
+        const freq = s.every === 2 ? 'Bimestral' : `Cada ${s.every} meses`;
+        const sub = paid ? '✓ Pagado este mes (aunque no te tocaba)' : `${freq} · te toca en ${s.nextPay || '—'} · ≈ ${fmt(s.fullAmount)}`;
+        return `<div class="plan-row skipped ${paid ? 'paid' : ''}">
+        <span class="cat-icon">${s.icon}</span>
+        <span class="info">
+          <span class="name">${esc(s.name)}</span>
+          <span class="kind">${sub}</span>
+        </span>
+        <span class="amt">—</span>
+        <button class="p-btn" data-edit="${s.id}" aria-label="Editar gasto fijo">✎</button>
+      </div>`;
+      }).join('')}
+      <div class="plan-total"><span>No se descuenta este mes</span><b>$0</b></div>
+    </div>`;
+  }
   $('#planGroups').innerHTML = html;
 }
 
@@ -828,7 +939,9 @@ function openExpenseSheet(prefill){
   prefill = prefill || {};
   const pendingInfo = prefill.pendingId ? (state.pendingMails || []).find(x => x.id === prefill.pendingId) : null;
   const items = outflowItems();
+  const skippedItems = monthSkipped(currentMonth).map(s => ({id:s.id, name:s.name, amount:s.fullAmount, kind:'fijo', source:'fixed', icon:s.icon}));
   const opts = items.map(it => `<option value="${esc(it.name)}" ${prefill.category === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · ${fmt(it.amount)}</option>`).join('');
+  const skippedOpts = skippedItems.map(it => `<option value="${esc(it.name)}" ${prefill.category === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · no toca este mes</option>`).join('');
   const groupOpts = AUTO_GROUPS.map(g => `<option value="${esc(g.name)}" ${prefill.category === g.name ? 'selected' : ''}>${g.icon} ${esc(g.name)}</option>`).join('');
   const title = pendingInfo ? 'Clasificar pago' : 'Anotar gasto';
   const d = pendingInfo ? new Date(pendingInfo.date) : null;
@@ -839,7 +952,7 @@ function openExpenseSheet(prefill){
   openSheet(title, `
     <p class="hint">${hint}</p>
     <form id="expenseForm">
-      <div class="field"><label for="expCat">¿En qué grupo va?</label><select id="expCat" name="category" required><option value="" disabled ${prefill.category ? '' : 'selected'}>Elige un grupo…</option>${opts}<optgroup label="Grupos sueltos (sin sobre)">${groupOpts}</optgroup><option value="__other">💸 Otro gasto (sin sobre)</option></select></div>
+      <div class="field"><label for="expCat">¿En qué grupo va?</label><select id="expCat" name="category" required><option value="" disabled ${prefill.category ? '' : 'selected'}>Elige un grupo…</option>${opts}${skippedOpts ? `<optgroup label="Fijos que no tocan este mes">${skippedOpts}</optgroup>` : ''}<optgroup label="Grupos sueltos (sin sobre)">${groupOpts}</optgroup><option value="__other">💸 Otro gasto (sin sobre)</option></select></div>
       <div class="field"><label for="expAmount">Monto</label><input id="expAmount" name="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 12990" required value="${prefill.amount || (pendingInfo ? pendingInfo.amount : '')}"></div>
       <div class="field"><label for="expNote">Notita (opcional)</label><input id="expNote" name="note" type="text" maxlength="80" placeholder="Ej: pan y once, regalo, salida con amigas" value="${esc(prefill.note || '')}"></div>
       <button class="btn btn-primary" type="submit">${pendingInfo ? 'Guardar en el grupo' : 'Guardar gasto'}</button>
@@ -852,7 +965,7 @@ function openExpenseSheet(prefill){
     const amount = Math.round(Number(fd.get('amount')));
     if(!amount || amount <= 0){ toast('Escribe un monto válido'); return; }
     const items2 = outflowItems();
-    const found = items2.find(i => i.name === cat) || AUTO_GROUPS.find(g => g.name === cat);
+    const found = items2.find(i => i.name === cat) || skippedItems.find(i => i.name === cat) || AUTO_GROUPS.find(g => g.name === cat);
     const category = cat === '__other' ? 'Otros' : cat;
     const icon = found ? found.icon : '💸';
     const note = (fd.get('note') || '').trim() || (pendingInfo ? (pendingInfo.merchant || pendingInfo.subject || 'Pago correo') : '');
@@ -915,30 +1028,91 @@ function openAddPlanSheet(kindPreset){
 }
 
 function openEditItemSheet(id){
-  const item = monthData(currentMonth).find(i => i.id === id);
-  if(!item) return;
+  const allItems = monthData(currentMonth);
+  let item = allItems.find(i => i.id === id);
+  if(!item){
+    // Puede ser un fijo que este mes no se paga (ej: luz en febrero)
+    const fixedDef = (state.fixed || []).find(f => f.id === id);
+    if(!fixedDef) return;
+    const b = billingOf(fixedDef.id);
+    item = {
+      id: fixedDef.id, name: fixedDef.name, kind: 'fijo', source: 'fixed',
+      icon: fixedDef.icon || KIND_ICON.fijo, skipped: true,
+      amount: b ? Number(fixedDef.amount) * b.every : Number(fixedDef.amount)
+    };
+  }
   const editableName = item.source === 'custom';
-  openSheet('Editar monto', `
-    <p class="hint">${esc(item.name)} · solo cambia ${monthLabel(currentMonth)}.</p>
+  const isFixed = item.source === 'fixed' && item.kind === 'fijo';
+  const bill = isFixed ? billingOf(item.id) : null;
+  const everyNow = bill ? bill.every : 1;
+  const startNow = bill ? bill.start : currentMonth;
+  const fixedDef = isFixed ? ((state.fixed || []).find(f => f.id === item.id) || {}) : {};
+  const baseMonthly = isFixed ? (Number(fixedDef.amount) || 0) : 0;
+  const everyOpts = [[1,'Todos los meses'],[2,'Cada 2 meses (uno sí, uno no)'],[3,'Cada 3 meses'],[4,'Cada 4 meses'],[6,'Cada 6 meses']]
+    .map(([v,l]) => `<option value="${v}" ${everyNow === v ? 'selected' : ''}>${l}</option>`).join('');
+  const startOpts = MONTHS.map(k => `<option value="${k}" ${startNow === k ? 'selected' : ''}>${monthLabel(k)}</option>`).join('');
+  const title = isFixed ? 'Editar gasto fijo' : 'Editar monto';
+  const hint = isFixed
+    ? `${esc(item.name)}${item.skipped ? ' · este mes no se paga' : ''}. Si es cada cierto tiempo (ej: la luz cada 2 meses), en el mes que toca va la cuenta completa y el mes que no toca no aparece.`
+    : `${esc(item.name)} · solo cambia ${monthLabel(currentMonth)}.`;
+  openSheet(title, `
+    <p class="hint">${hint}</p>
     <form id="editForm">
       ${editableName ? `<div class="field"><label for="edName">Nombre</label><input id="edName" type="text" maxlength="40" value="${esc(item.name)}" required></div>` : ''}
-      <div class="field"><label for="edAmount">Monto</label><input id="edAmount" type="number" inputmode="numeric" min="0" step="1" value="${item.amount}" required></div>
+      ${isFixed ? `
+      <div class="field"><label for="edEvery">¿Cada cuánto se paga?</label><select id="edEvery">${everyOpts}</select></div>
+      <div class="field" id="edStartWrap" ${everyNow > 1 ? '' : 'hidden'}><label for="edStart">¿En qué mes te toca pagar?</label><select id="edStart">${startOpts}</select></div>
+      <p class="hint" id="edPreview" style="margin:-4px 2px 12px">${billingPreview(startNow, everyNow)}</p>` : ''}
+      <div class="field"><label for="edAmount" id="edAmountLabel">${isFixed ? (everyNow > 1 ? 'Monto cuando pagas (cuenta completa)' : 'Monto mensual') : 'Monto'}</label><input id="edAmount" type="number" inputmode="numeric" min="0" step="1" value="${item.amount}" required></div>
       <button class="btn btn-primary" type="submit">Guardar cambio</button>
       ${editableName ? `<button class="btn btn-danger-wide" type="button" id="edDelete">Quitar del plan</button>` : ''}
     </form>`);
+  if(isFixed){
+    const syncBilling = (resetAmount) => {
+      const ev = Math.max(1, Math.round(Number($('#edEvery').value) || 1));
+      const st = $('#edStart').value || currentMonth;
+      $('#edStartWrap').hidden = ev <= 1;
+      $('#edPreview').textContent = billingPreview(st, ev);
+      $('#edAmountLabel').textContent = ev > 1 ? 'Monto cuando pagas (cuenta completa)' : 'Monto mensual';
+      if(resetAmount) $('#edAmount').value = Math.max(0, Math.round(baseMonthly * ev));
+    };
+    $('#edEvery').addEventListener('change', () => syncBilling(true));
+    $('#edStart').addEventListener('change', () => syncBilling(false));
+  }
   $('#editForm').addEventListener('submit', e => {
     e.preventDefault();
     const amount = Math.round(Number($('#edAmount').value));
     if(amount < 0 || isNaN(amount)){ toast('Monto inválido'); return; }
     const m = state.months[currentMonth] || (state.months[currentMonth] = {});
     m.overrides = m.overrides || {};
-    m.overrides[id] = amount;
-    if(editableName){
-      const newName = $('#edName').value.trim();
-      if(newName) setCustomItemField(id, 'name', newName);
+    let savedBilling = false;
+    if(isFixed){
+      const newEvery = Math.max(1, Math.round(Number($('#edEvery').value) || 1));
+      const newStart = MONTHS.includes($('#edStart').value) ? $('#edStart').value : currentMonth;
+      if(!state.billing) state.billing = {};
+      if(newEvery > 1){
+        state.billing[item.id] = {every:newEvery, start:newStart};
+        savedBilling = true;
+        if(paysInMonth(item.id, currentMonth)){
+          const defAmount = baseMonthly * newEvery;
+          if(amount !== defAmount) m.overrides[item.id] = amount;
+          else delete m.overrides[item.id];
+        }else{
+          delete m.overrides[item.id];
+        }
+      }else{
+        delete state.billing[item.id];
+        m.overrides[item.id] = amount;
+      }
+    }else{
+      m.overrides[id] = amount;
+      if(editableName){
+        const newName = $('#edName').value.trim();
+        if(newName) setCustomItemField(id, 'name', newName);
+      }
     }
     save(); closeSheet(); renderAll();
-    toast('Plan actualizado ✨');
+    toast(savedBilling ? 'Frecuencia guardada ✨' : 'Plan actualizado ✨');
   });
   const del = $('#edDelete');
   if(del) del.addEventListener('click', () => {
@@ -1368,7 +1542,8 @@ function autoMatchPayments(payments){
   const imported = new Set(state.importedMails || []);
   const pendingIds = new Set((state.pendingMails || []).map(x => x.id));
   const expenseMailIds = new Set((state.expenses || []).map(e => e.mailId).filter(Boolean));
-  const candidates = outflowItems().filter(i => (i.kind === 'fijo' || i.kind === 'especial') && Number(i.amount) > 0);
+  const skippedCands = monthSkipped(currentMonth).map(s => ({id:s.id, name:s.name, icon:s.icon, kind:'fijo'}));
+  const candidates = outflowItems().filter(i => (i.kind === 'fijo' || i.kind === 'especial') && Number(i.amount) > 0).concat(skippedCands);
   const monthExps = state.expenses.filter(e => e.month === currentMonth);
   state.pendingMails = Array.isArray(state.pendingMails) ? state.pendingMails : [];
   payments.forEach(p => {
