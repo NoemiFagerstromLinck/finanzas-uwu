@@ -69,8 +69,8 @@ Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los
 - Si llega un correo de pago de ese gasto en un mes que "no tocaba", la app igual lo detecta y lo anota (y en Plan aparece ✓ Pagado este mes).
 
 ### Ofertas del correo (BancoEstado)
-- En **Resumen** hay una tarjeta **Ofertas del correo**. La app busca correos de BancoEstado de los últimos 30 días que hablen de ofertas, descuentos, cashback, promociones o convenios (no los confunde con avisos de pago/transferencia).
-- Muestra cada oferta con su asunto, fecha, un resumen corto y **para qué gasto de tu plan te podría servir** (ej: Comida, Bencina, Pastillas, Gustos, Compras y hogar; si tienes una meta de gym también te la recuerda). Con **Ver correo** la abres directo en Gmail.
+- En **Resumen** hay una tarjeta **Ofertas del correo**. La app busca correos de BancoEstado de los últimos 30 días que hablen de ofertas, descuentos, cashback, promociones, convenios o bencina/combustible (Copec, Shell, etc.), sin confundirlos con avisos de pago/transferencia.
+- Muestra cada oferta con su asunto, fecha, un resumen corto y **para qué gasto de tu plan te podría servir** (ej: si es de Copec/bencina te sugiere **Bencina**; también Comida, Pastillas, Gustos, Compras y hogar; si tienes una meta de gym también te la recuerda). Con **Ver correo** la abres directo en Gmail.
 - Se actualizan solas cada un par de horas mientras usas la app (y con **Actualizar ofertas ahora**). Se guardan en el dispositivo.
 
 ### Metas y pendientes

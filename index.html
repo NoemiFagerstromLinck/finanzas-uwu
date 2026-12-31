@@ -2105,41 +2105,80 @@ const OFFER_TOPICS = [
   {kws:['cine','cinemark','netflix','spotify','streaming','teatro','concierto','juego','steam','entretencion','libro','gimnasio','gym','deporte','bicicleta'], target:'Gustos', fallback:'Entretención'},
   {kws:['sodimac','easy','construmart','homecenter','mueble','hogar','decoracion','falabella','paris','ripley','ropa','zapatos','moda'], target:'Gustos', fallback:'Compras y hogar'}
 ];
+const FUEL_OFFER_KWS = ['bencina','combustible','copec','pronto copec','punto copec','shell','petrobras','terpel','gasolina','estacion de servicio','estaciones de servicio'];
+function hasOfferSignals(text){
+  const raw = String(text || '');
+  const s = mailNorm(raw);
+  if(/\b(oferta|ofertas|beneficio|beneficios|promocion|promociones|descuento|descuentos|cashback|dcto|convenio|rebaja|rebajas|ahorra|ahorro|gratis|imperdible|aprovecha)\b/.test(s)) return true;
+  if(/\b\d{1,2}\s*%/.test(raw)) return true;
+  if(/\b(2x1|3x2|sin interes|cuotas cero|cuotas sin interes)\b/.test(s)) return true;
+  return false;
+}
 function offerHints(text){
   const hay = ' ' + mailNorm(text) + ' ';
   const out = [];
   const seen = new Set();
   const planItems = outflowItems();
   const push = (name, icon) => { if(!name || seen.has(name)) return; seen.add(name); out.push({name, icon:icon || '🎯'}); };
-  if(/\b(gym|gimnasio|deport|bicicleta|running|fitness)\b/.test(hay)){
+  const fuelHit = FUEL_OFFER_KWS.some(k => hay.includes(' ' + mailNorm(k) + ' '));
+  // La bencina/Copec primero: es un gasto que siempre está en el plan
+  if(fuelHit){
+    const inPlan = planItems.find(i => /bencina|combustible|gasolina/i.test(i.name || '')) || planItems.find(i => i.name === 'Bencina');
+    if(inPlan){ push(inPlan.name, inPlan.icon); }
+    else{
+      const grp = AUTO_GROUPS.find(g => g.name === 'Transporte extra');
+      if(grp) push(grp.name, grp.icon);
+    }
+  }
+  if(/\b(gym|gimnasio|deporte|deportes|bicicleta|running|fitness|smart fit|smartfit)\b/.test(hay)){
     (state.goals || []).filter(g => !g.done && /gym|gimnasio|deport|bici/i.test(g.name)).forEach(g => push(g.name.slice(0, 34), g.icon || '🎯'));
   }
   OFFER_TOPICS.forEach(t => {
     if(!t.kws.some(k => hay.includes(' ' + mailNorm(k) + ' '))) return;
-    const inPlan = planItems.find(i => i.name === t.target);
+    let inPlan = planItems.find(i => i.name === t.target);
+    if(!inPlan){
+      inPlan = planItems.find(i => t.kws.some(k => mailNorm(i.name || '').includes(mailNorm(k))) || mailNorm(i.name || '').includes(mailNorm(t.target)));
+    }
     if(inPlan){ push(inPlan.name, inPlan.icon); return; }
     const grp = AUTO_GROUPS.find(g => g.name === t.fallback);
     if(grp) push(grp.name, grp.icon);
   });
-  return out.slice(0, 3);
+  return out.slice(0, 4);
 }
 function extractOfferSnippet(subject, body){
   const clean = String(body || '').replace(/\r/g, '\n').replace(/\u00a0/g, ' ');
-  const lines = clean.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length >= 8 && l.length <= 180);
-  const good = lines.filter(l => /%|descuento|cashback|dcto|beneficio|oferta|hasta|tope|gratis|2x1|3x2|cuotas|sin inter[eé]s|reembolso|\$/i.test(l));
+  const lines = [];
+  clean.split('\n').forEach(l => {
+    const s = l.replace(/\s+/g, ' ').trim();
+    if(!s) return;
+    if(s.length <= 180){ lines.push(s); return; }
+    s.replace(/([.!?])\s+/g, '$1\n').split(/\n|\s+[·•|]\s+/).forEach(p => {
+      const q = p.replace(/\s+/g, ' ').trim();
+      if(q.length >= 8 && q.length <= 220) lines.push(q);
+    });
+  });
   const seen = new Set();
-  const out = [];
-  good.forEach(l => {
+  const scored = [];
+  lines.forEach((l, idx) => {
+    let sc = 0;
+    if(/%/.test(l)) sc += 3;
+    if(/descuento|cashback|dcto|beneficio|oferta|promo|promoci[oó]n|rebaja/i.test(l)) sc += 2;
+    if(/hasta|tope|2x1|3x2|sin inter[eé]s|gratis|reembolso|cuotas/i.test(l)) sc += 1;
+    if(/\$/.test(l)) sc += 1;
+    if(/copec|bencina|combustible|gasolina|pronto copec/i.test(l)) sc += 3;
+    if(sc < 3) return;
     const k = mailNorm(l).slice(0, 50);
     if(!k || seen.has(k)) return;
-    seen.add(k); out.push(l);
+    seen.add(k);
+    scored.push({l, sc, idx});
   });
-  return out.slice(0, 2).join(' · ').slice(0, 240) || 'Toca «Ver correo» para ver los detalles en Gmail.';
+  scored.sort((a, b) => b.sc - a.sc || a.idx - b.idx);
+  return scored.slice(0, 2).map(x => x.l).join(' · ').slice(0, 240) || 'Toca «Ver correo» para ver los detalles en Gmail.';
 }
 let lastOffersFetchAt = 0;
 async function fetchGmailOffers(){
-  const q = encodeURIComponent('(from:bancoestado.cl OR from:bancoestado.com OR "BancoEstado" OR "Banco Estado") (oferta OR ofertas OR descuento OR descuentos OR promocion OR promociones OR beneficio OR beneficios OR cashback OR dcto OR convenio) newer_than:30d -in:spam -in:trash');
-  const listRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=12&q=${q}`, {
+  const q = encodeURIComponent('(from:bancoestado.cl OR from:bancoestado.com OR "BancoEstado" OR "Banco Estado") (oferta OR ofertas OR descuento OR descuentos OR promocion OR promociones OR beneficio OR beneficios OR cashback OR dcto OR convenio OR copec OR bencina OR combustible OR gasolina) newer_than:30d -in:spam -in:trash');
+  const listRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20&q=${q}`, {
     headers: {Authorization: 'Bearer ' + googleToken}
   });
   if(!listRes.ok) return null;
@@ -2158,17 +2197,20 @@ async function fetchGmailOffers(){
     ((msg.payload && msg.payload.headers) || []).forEach(h => { headers[(h.name || '').toLowerCase()] = h.value || ''; });
     const subject = headers['subject'] || '';
     const body = gmailBodyText(msg.payload);
+    const bodyTxt = body.slice(0, 60000);
     const ts = Number(msg.internalDate) || Date.parse(headers['date']) || 0;
     const subjN = mailNorm(subject);
     const paymentSubject = /\b(transferencia|compra|consumo|pago|abono|cargo)\b/.test(subjN);
     if(!isOfferMail(subject) && paymentSubject) return;
-    const hints = offerHints(subject + ' ' + body.slice(0, 6000));
+    const offerSignals = hasOfferSignals(subject) || hasOfferSignals(bodyTxt);
+    const hints = offerHints(subject + ' ' + bodyTxt);
+    if(!isOfferMail(subject) && !offerSignals) return;
     if(!isOfferMail(subject) && !hints.length) return;
     offers.push({
       id: msg.id,
       date: new Date(ts).toISOString(),
       subject: subject.slice(0, 140) || 'Oferta BancoEstado',
-      snippet: extractOfferSnippet(subject, body),
+      snippet: extractOfferSnippet(subject, bodyTxt),
       hints,
       url: `https://mail.google.com/mail/u/0/#all/${msg.id}`
     });
