@@ -853,6 +853,35 @@ function migrateFixedAmounts(){
     state.settings.amountsV2LearnDone = true;
     changed = true;
   }
+  // Autocorrección permanente: aunque las banderas ya estén marcadas, si el arriendo o el agua
+  // quedaron inflados (por un pago de 2 meses, garantía o pago combinado), los devolvemos a su valor mensual.
+  if(arriendo){
+    if(Number(arriendo.amount) > 700000){ arriendo.amount = 450000; changed = true; }
+    if(state.billing && state.billing[arriendo.id]){ delete state.billing[arriendo.id]; changed = true; }
+    MONTHS.forEach(k => {
+      const ov = state.months[k] && state.months[k].overrides;
+      if(ov && ov[arriendo.id] !== undefined && Number(ov[arriendo.id]) > 700000){ delete ov[arriendo.id]; changed = true; }
+    });
+  }
+  if(agua){
+    if(Number(agua.amount) > 60000){ agua.amount = 25000; changed = true; }
+    MONTHS.forEach(k => {
+      const ov = state.months[k] && state.months[k].overrides;
+      if(ov && ov[agua.id] !== undefined && Number(ov[agua.id]) > 60000){ delete ov[agua.id]; changed = true; }
+    });
+  }
+  const keepAfter = [];
+  (state.expenses || []).forEach(e => {
+    const stillBigArriendo = e && e.auto && e.mailId && /arriendo/i.test(e.category || '') && Number(e.amount) > 700000;
+    const stillBigAgua = e && e.auto && e.mailId && /agua/i.test(e.category || '') && Number(e.amount) > 60000 && Number(e.amount) >= 90000;
+    if(stillBigArriendo || stillBigAgua){
+      revertAutoExpenseToPending(e);
+      changed = true;
+      return;
+    }
+    keepAfter.push(e);
+  });
+  if(keepAfter.length !== (state.expenses || []).length){ state.expenses = keepAfter; changed = true; }
   return changed;
 }
 function monthSkipped(key){
