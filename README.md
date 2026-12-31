@@ -24,7 +24,10 @@ Configuración **una sola vez** (dueña del proyecto):
 3. En **Acceso a los datos** (https://console.cloud.google.com/auth/scopes) agregar el permiso `https://www.googleapis.com/auth/gmail.readonly`.
 4. En **Público** (https://console.cloud.google.com/auth/audience) agregar los correos en **Usuarios de prueba** (hasta 100 mientras la app esté en modo prueba).
 5. Habilitar la **Gmail API** en https://console.cloud.google.com/apis/library/gmail.googleapis.com.
-6. En **Clientes** (https://console.cloud.google.com/auth/clients) crear un cliente **Aplicación web** con origen JavaScript autorizado `https://noemifagerstromlinck.github.io`. Copiar el **ID de cliente** y ponerlo en `GOOGLE_CLIENT_ID` dentro de `index.html`. (El secreto del cliente NO se usa ni debe compartirse.)
+6. En **Clientes** (https://console.cloud.google.com/auth/clients) crear un cliente **Aplicación web** con:
+   - Origen JavaScript autorizado: `https://noemifagerstromlinck.github.io`
+   - URI de redireccionamiento autorizado: `https://noemifagerstromlinck.github.io/finanzas-uwu/`
+   Copiar el **ID de cliente** y ponerlo en `GOOGLE_CLIENT_ID` dentro de `index.html`. (El secreto del cliente NO se usa ni debe compartirse.)
 7. Publicar la app y listo.
 
 > Nota: para abrirla a cualquier persona sin lista de prueba, Google exige verificación de la app (permiso restringido de Gmail) con auditoría de seguridad. Para familia/amigos, el modo prueba con hasta 100 usuarios es suficiente.
