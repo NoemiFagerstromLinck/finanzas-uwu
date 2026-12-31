@@ -458,8 +458,8 @@ function seed(){
     baseIncome:2450000,
     fixed:[
       {id:'fx-1', name:'Arriendo', amount:450000, icon:'🏠'},
-      {id:'fx-2', name:'Agua', amount:30000, icon:'💧'},
-      {id:'fx-3', name:'Luz (promedio)', amount:75000, icon:'💡'},
+      {id:'fx-2', name:'Agua', amount:25000, icon:'💧'},
+      {id:'fx-3', name:'Luz (promedio)', amount:57200, icon:'💡'},
       {id:'fx-4', name:'Claro', amount:80000, icon:'📶'},
       {id:'fx-5', name:'Wom', amount:30000, icon:'📱'},
       {id:'fx-6', name:'Universidad', amount:150000, icon:'🎓'},
@@ -589,7 +589,7 @@ if(!Array.isArray(state.pendingMails)) state.pendingMails = [];
 if(!Array.isArray(state.dismissedMails)) state.dismissedMails = [];
 if(!Array.isArray(state.offers)) state.offers = [];
 if(!Array.isArray(state.goals)) state.goals = [];
-if(migrateAutoGroupedToPending(state) || ensureBilling(state)) save();
+if(migrateFixedAmounts() || migrateAutoGroupedToPending(state) || ensureBilling(state)) save();
 let currentMonth = MONTHS.includes(state.uiMonth) ? state.uiMonth : '2027-01';
 let currentTab = 'resumen';
 
@@ -681,6 +681,99 @@ function isFixedPaidInMonth(name, expected, exps){
     const exp = Number(expected) || 0;
     return exp <= 0 || e.amount >= exp * 0.85;
   });
+}
+// Ajusta el monto del gasto fijo al valor real que llegó en el correo (y lo recuerda como base)
+function adjustFixedActualAmount(fixedId, monthKey, paidAmount){
+  const f = (state.fixed || []).find(x => x.id === fixedId);
+  const amt = Math.round(Number(paidAmount) || 0);
+  if(!f || amt <= 0) return false;
+  const b = billingOf(f.id);
+  const every = b ? b.every : 1;
+  const baseMonthly = Math.max(1, Math.round(amt / every));
+  const oldBase = Number(f.amount) || 0;
+  let changed = false;
+  if(oldBase !== baseMonthly){
+    // Congelamos los meses anteriores para que un pago nuevo no cambie lo que ya pasó
+    if(monthKey && MONTHS.includes(monthKey) && oldBase > 0){
+      const keyIdx = MONTHS.indexOf(monthKey);
+      MONTHS.forEach((k, i) => {
+        if(i >= keyIdx || !paysInMonth(fixedId, k)) return;
+        const mk = state.months[k] || (state.months[k] = {});
+        mk.overrides = mk.overrides || {};
+        if(mk.overrides[fixedId] === undefined){ mk.overrides[fixedId] = oldBase * every; changed = true; }
+      });
+    }
+    f.amount = baseMonthly;
+    changed = true;
+  }
+  if(monthKey && MONTHS.includes(monthKey)){
+    const m = state.months[monthKey] || (state.months[monthKey] = {});
+    m.overrides = m.overrides || {};
+    if(Number(m.overrides[fixedId]) !== amt){ m.overrides[fixedId] = amt; changed = true; }
+  }
+  return changed;
+}
+function expectedFixedInMonth(f, key){
+  const b = billingOf(f.id);
+  const every = b ? b.every : 1;
+  const ov = (state.months[key] && state.months[key].overrides) || {};
+  if(ov[f.id] !== undefined) return Number(ov[f.id]);
+  return Number(f.amount) * every;
+}
+function learnFixedFromExpense(category, amount, monthKey, isSplit){
+  const f = (state.fixed || []).find(x => x.name === category);
+  if(!f || !MONTHS.includes(monthKey)) return false;
+  if(isSplit){
+    const exp = expectedFixedInMonth(f, monthKey);
+    if(exp > 0 && Number(amount) < exp * 0.6) return false;
+  }
+  return adjustFixedActualAmount(f.id, monthKey, amount);
+}
+// Migración: nuevos montos conocidos (agua $25.000, luz $114.400 bimestral) y ajuste con lo ya pagado (Claro, Wom...)
+function migrateFixedAmounts(){
+  let changed = false;
+  state.settings = state.settings || {};
+  if(!state.settings.amountsV2Done){
+    const agua = (state.fixed || []).find(f => /agua/i.test(String(f.name || '')));
+    if(agua && Number(agua.amount) === 30000){ agua.amount = 25000; changed = true; }
+    const luz = (state.fixed || []).find(f => /luz/i.test(String(f.name || '')));
+    if(luz && Number(luz.amount) === 75000){ luz.amount = 57200; changed = true; }
+    state.settings.amountsV2Done = true;
+    changed = true;
+  }
+  const latestByItem = {};
+  const paidByItemMonth = {};
+  (state.expenses || []).forEach(e => {
+    if(!e || !e.month || !MONTHS.includes(e.month)) return;
+    if(!(e.auto || e.mailId)) return;
+    const f = (state.fixed || []).find(x => x.name === e.category);
+    if(!f) return;
+    const amt = Math.round(Number(e.amount) || 0);
+    if(amt <= 0) return;
+    paidByItemMonth[f.id] = paidByItemMonth[f.id] || {};
+    if(!paidByItemMonth[f.id][e.month] || amt > paidByItemMonth[f.id][e.month]) paidByItemMonth[f.id][e.month] = amt;
+    const ts = Number(e.ts) || 0;
+    const prev = latestByItem[f.id];
+    if(!prev || e.month > prev.month || (e.month === prev.month && ts >= prev.ts)) latestByItem[f.id] = {month:e.month, ts, amount:amt};
+  });
+  Object.keys(latestByItem).forEach(id => {
+    const f = (state.fixed || []).find(x => x.id === id);
+    if(!f) return;
+    const b = billingOf(f.id);
+    const every = b ? b.every : 1;
+    const baseMonthly = Math.max(1, Math.round(latestByItem[id].amount / every));
+    if(Number(f.amount) !== baseMonthly){ f.amount = baseMonthly; changed = true; }
+  });
+  Object.keys(paidByItemMonth).forEach(id => {
+    Object.keys(paidByItemMonth[id]).forEach(mk => {
+      const amt = Math.round(Number(paidByItemMonth[id][mk]) || 0);
+      if(amt <= 0) return;
+      state.months[mk] = state.months[mk] || {};
+      state.months[mk].overrides = state.months[mk].overrides || {};
+      if(Number(state.months[mk].overrides[id]) !== amt){ state.months[mk].overrides[id] = amt; changed = true; }
+    });
+  });
+  return changed;
 }
 function monthSkipped(key){
   const out = [];
@@ -1212,10 +1305,14 @@ function openExpenseSheet(prefill){
     const ts = prefill.ts || (pendingInfo ? (Date.parse(pendingInfo.date) || Date.now()) : Date.now());
     // guardamos el icono en el gasto para que no se pierda aunque cambie el plan
     const mailId = prefill.mailId || undefined;
-    state.expenses.push({id:uid(), month, category:meta1.category, icon:meta1.icon, amount: split ? amount - amtPart2 : amount, note: note.slice(0,80), ts, mailId});
+    const amount1 = split ? amount - amtPart2 : amount;
+    state.expenses.push({id:uid(), month, category:meta1.category, icon:meta1.icon, amount: amount1, note: note.slice(0,80), ts, mailId});
     if(split){
       state.expenses.push({id:uid(), month, category:meta2.category, icon:meta2.icon, amount: amtPart2, note: note.slice(0,80), ts, mailId});
     }
+    // Si lo anotó en un gasto fijo/plan, ajustamos su monto al real (ej: agua $25.000, luz $114.400)
+    learnFixedFromExpense(meta1.category, amount1, month, split);
+    if(split) learnFixedFromExpense(meta2.category, amtPart2, month, true);
     if(prefill.pendingId){
       state.pendingMails = (state.pendingMails || []).filter(x => x.id !== prefill.pendingId);
     }
@@ -1851,6 +1948,7 @@ function autoMatchPayments(payments){
       };
       state.expenses.push(exp);
       monthExps.push(exp);
+      adjustFixedActualAmount(match.id, currentMonth, Number(p.amount));
       imported.add(p.id);
       state.importedMails = state.importedMails || [];
       state.importedMails.push(p.id);
