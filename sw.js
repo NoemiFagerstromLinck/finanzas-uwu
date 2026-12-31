@@ -1,4 +1,4 @@
-const CACHE = 'finanzas-uwu-v10';
+const CACHE = 'finanzas-uwu-v11';
 const ASSETS = [
   './',
   './index.html',

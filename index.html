@@ -296,13 +296,18 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
         <span class="chev">›</span>
       </button>
 
+      <section class="block" id="pendingBlock" hidden>
+        <div class="block-head"><h2>Pagos por clasificar</h2><span id="pendingCount"></span></div>
+        <div id="pendingList"></div>
+      </section>
+
       <section class="block">
         <div class="block-head"><h2>Tus sobres</h2><span>toca uno para anotar</span></div>
         <div id="categories"></div>
       </section>
 
       <section class="block" id="autoGroupsBlock" hidden>
-        <div class="block-head"><h2>Del correo sin sobre</h2><span>agrupados solitos</span></div>
+        <div class="block-head"><h2>Del correo sin sobre</h2><span>tú los agrupaste</span></div>
         <div id="autoGroups"></div>
       </section>
 
@@ -450,6 +455,7 @@ function seed(){
       '2027-10':'2027-09-29', '2027-11':'2027-10-29', '2027-12':'2027-11-29'
     },
     expenses:[],
+    pendingMails:[],
     emergencyFund:0,
     settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, autoSync:true},
     importedMails:[],
@@ -457,17 +463,45 @@ function seed(){
   };
 }
 
+function migrateAutoGroupedToPending(st){
+  if(!st || !Array.isArray(st.expenses)) return false;
+  const guessed = st.expenses.filter(e => e && e.autoGroup && e.mailId);
+  if(!guessed.length) return false;
+  st.pendingMails = Array.isArray(st.pendingMails) ? st.pendingMails : [];
+  const pendingIds = new Set(st.pendingMails.map(p => p.id));
+  guessed.forEach(e => {
+    if(!pendingIds.has(e.mailId)){
+      st.pendingMails.push({
+        id: e.mailId,
+        month: e.month || '2027-01',
+        date: new Date(e.ts || Date.now()).toISOString(),
+        subject: e.note || 'Pago BancoEstado',
+        merchant: '',
+        amount: e.amount,
+        type: 'Pago'
+      });
+      pendingIds.add(e.mailId);
+    }
+    st.importedMails = (st.importedMails || []).filter(id => id !== e.mailId);
+  });
+  st.expenses = st.expenses.filter(e => !(e && e.autoGroup && e.mailId));
+  return true;
+}
 function loadState(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
     if(!raw) return seed();
     const parsed = JSON.parse(raw);
     if(!parsed || parsed.version !== 1) return seed();
-    return Object.assign(seed(), parsed, {settings:Object.assign(seed().settings, parsed.settings || {})});
+    const st = Object.assign(seed(), parsed, {settings:Object.assign(seed().settings, parsed.settings || {})});
+    migrateAutoGroupedToPending(st);
+    return st;
   }catch(err){ return seed(); }
 }
 function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(err){} }
 let state = loadState();
+if(!Array.isArray(state.pendingMails)) state.pendingMails = [];
+if(migrateAutoGroupedToPending(state)) save();
 let currentMonth = MONTHS.includes(state.uiMonth) ? state.uiMonth : '2027-01';
 let currentTab = 'resumen';
 
@@ -619,7 +653,37 @@ function renderResumen(){
     </button>`;
   }).join('');
 
-  // gastos del correo agrupados solitos (sin sobre del plan)
+  // pagos del correo que faltan por clasificar (ella elige grupo y nota)
+  const pendingBlock = $('#pendingBlock');
+  const pendingWrap = $('#pendingList');
+  if(pendingBlock && pendingWrap){
+    const pendingAll = (state.pendingMails || [])
+      .filter(p => p.month === currentMonth || (!p.month && inMonthWindow(p.date, currentMonth)))
+      .sort((a,b) => String(b.date).localeCompare(String(a.date)));
+    if(!pendingAll.length){
+      pendingBlock.hidden = true;
+      pendingWrap.innerHTML = '';
+    }else{
+      pendingBlock.hidden = false;
+      const pc = $('#pendingCount');
+      if(pc) pc.textContent = `${pendingAll.length} sin grupo`;
+      pendingWrap.innerHTML = pendingAll.map(p => {
+        const d = new Date(p.date);
+        const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
+        const ic = p.type === 'Transferencia' ? '🔁' : (p.type === 'Compra' ? '🛒' : '💳');
+        return `<div class="group-card">
+          <span class="cat-icon">${ic}</span>
+          <span class="info">
+            <span class="g-name">${esc(p.merchant || p.subject || 'Pago BancoEstado')}</span>
+            <span class="g-sub">${when} · ${fmt(Number(p.amount))} · falta elegir grupo</span>
+          </span>
+          <button class="mail-add" data-pending="${esc(p.id)}">Clasificar</button>
+        </div>`;
+      }).join('');
+    }
+  }
+
+  // gastos del correo agrupados por ti (sin sobre del plan)
   const groupBlock = $('#autoGroupsBlock');
   const groupWrap = $('#autoGroups');
   if(groupBlock && groupWrap){
@@ -640,7 +704,7 @@ function renderResumen(){
         <span class="cat-icon">${g.icon}</span>
         <span class="info">
           <span class="g-name">${esc(g.name)}</span>
-          <span class="g-sub">${g.count} gasto${g.count > 1 ? 's' : ''} detectado${g.count > 1 ? 's' : ''} del correo</span>
+          <span class="g-sub">${g.count} gasto${g.count > 1 ? 's' : ''} del correo</span>
         </span>
         <span class="g-amt">${fmt(g.total)}</span>
       </div>`).join('');
@@ -762,29 +826,43 @@ function outflowItems(){
 }
 function openExpenseSheet(prefill){
   prefill = prefill || {};
+  const pendingInfo = prefill.pendingId ? (state.pendingMails || []).find(x => x.id === prefill.pendingId) : null;
   const items = outflowItems();
   const opts = items.map(it => `<option value="${esc(it.name)}" ${prefill.category === it.name ? 'selected' : ''}>${it.icon} ${esc(it.name)} · ${fmt(it.amount)}</option>`).join('');
   const groupOpts = AUTO_GROUPS.map(g => `<option value="${esc(g.name)}" ${prefill.category === g.name ? 'selected' : ''}>${g.icon} ${esc(g.name)}</option>`).join('');
-  openSheet('Anotar gasto', `
-    <p class="hint">Se descuenta de tu presupuesto de ${monthLabel(currentMonth)}.</p>
+  const title = pendingInfo ? 'Clasificar pago' : 'Anotar gasto';
+  const d = pendingInfo ? new Date(pendingInfo.date) : null;
+  const when = d && !isNaN(d.getTime()) ? d.toLocaleDateString('es-CL', {day:'numeric', month:'short'}) : '';
+  const hint = pendingInfo
+    ? `Pago del correo: <b>${esc(pendingInfo.merchant || pendingInfo.subject || 'BancoEstado')}</b> · ${fmt(Number(pendingInfo.amount))}${when ? ' · ' + when : ''}. Elige dónde va y déjale una notita.`
+    : `Se descuenta de tu presupuesto de ${monthLabel(currentMonth)}.`;
+  openSheet(title, `
+    <p class="hint">${hint}</p>
     <form id="expenseForm">
-      <div class="field"><label for="expCat">¿En qué sobre?</label><select id="expCat" name="category" required>${opts}<optgroup label="Grupos sueltos (sin sobre)">${groupOpts}</optgroup><option value="__other">💸 Otro gasto (sin sobre)</option></select></div>
-      <div class="field"><label for="expAmount">Monto</label><input id="expAmount" name="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 12990" required value="${prefill.amount || ''}"></div>
-      <div class="field"><label for="expNote">Nota (opcional)</label><input id="expNote" name="note" type="text" maxlength="80" placeholder="Ej: almuerzo, super, bencina" value="${esc(prefill.note || '')}"></div>
-      <button class="btn btn-primary" type="submit">Guardar gasto</button>
+      <div class="field"><label for="expCat">¿En qué grupo va?</label><select id="expCat" name="category" required><option value="" disabled ${prefill.category ? '' : 'selected'}>Elige un grupo…</option>${opts}<optgroup label="Grupos sueltos (sin sobre)">${groupOpts}</optgroup><option value="__other">💸 Otro gasto (sin sobre)</option></select></div>
+      <div class="field"><label for="expAmount">Monto</label><input id="expAmount" name="amount" type="number" inputmode="numeric" min="1" step="1" placeholder="Ej: 12990" required value="${prefill.amount || (pendingInfo ? pendingInfo.amount : '')}"></div>
+      <div class="field"><label for="expNote">Notita (opcional)</label><input id="expNote" name="note" type="text" maxlength="80" placeholder="Ej: pan y once, regalo, salida con amigas" value="${esc(prefill.note || '')}"></div>
+      <button class="btn btn-primary" type="submit">${pendingInfo ? 'Guardar en el grupo' : 'Guardar gasto'}</button>
     </form>`);
   $('#expenseForm').addEventListener('submit', e => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    const cat = fd.get('category');
+    const cat = String(fd.get('category') || '');
+    if(!cat){ toast('Elige un grupo'); return; }
     const amount = Math.round(Number(fd.get('amount')));
     if(!amount || amount <= 0){ toast('Escribe un monto válido'); return; }
     const items2 = outflowItems();
     const found = items2.find(i => i.name === cat) || AUTO_GROUPS.find(g => g.name === cat);
     const category = cat === '__other' ? 'Otros' : cat;
     const icon = found ? found.icon : '💸';
+    const note = (fd.get('note') || '').trim() || (pendingInfo ? (pendingInfo.merchant || pendingInfo.subject || 'Pago correo') : '');
+    const month = (pendingInfo && pendingInfo.month) || currentMonth;
+    const ts = prefill.ts || (pendingInfo ? (Date.parse(pendingInfo.date) || Date.now()) : Date.now());
     // guardamos el icono en el gasto para que no se pierda aunque cambie el plan
-    state.expenses.push({id:uid(), month:currentMonth, category, icon, amount, note:(fd.get('note') || '').trim(), ts: prefill.ts || Date.now()});
+    state.expenses.push({id:uid(), month, category, icon, amount, note: note.slice(0,80), ts, mailId: prefill.mailId || undefined});
+    if(prefill.pendingId){
+      state.pendingMails = (state.pendingMails || []).filter(x => x.id !== prefill.pendingId);
+    }
     if(prefill.mailId){
       state.importedMails = state.importedMails || [];
       if(!state.importedMails.includes(prefill.mailId)){
@@ -1284,66 +1362,63 @@ const AUTO_GROUPS = [
   {name:'Transferencias / envíos', icon:'🔁', kws:['transferencia','envio','giro']},
   {name:'Hormiguitas / varios', icon:'🐜', kws:[]}
 ];
-function inferAutoGroup(p, hay){
-  if(p.type === 'Transferencia') return AUTO_GROUPS.find(g => g.name.startsWith('Transferencias')) || AUTO_GROUPS[AUTO_GROUPS.length - 1];
-  for(let i = 0; i < AUTO_GROUPS.length - 1; i++){
-    const g = AUTO_GROUPS[i];
-    if(g.kws.some(k => hay.includes(' ' + mailNorm(k) + ' '))) return g;
-  }
-  return AUTO_GROUPS[AUTO_GROUPS.length - 1];
-}
 function autoMatchPayments(payments){
-  const result = {marked:[], grouped:[]};
+  const result = {marked:[], pendingAdded:0};
   if(!Array.isArray(payments) || !payments.length) return result;
   const imported = new Set(state.importedMails || []);
+  const pendingIds = new Set((state.pendingMails || []).map(x => x.id));
+  const expenseMailIds = new Set((state.expenses || []).map(e => e.mailId).filter(Boolean));
   const candidates = outflowItems().filter(i => (i.kind === 'fijo' || i.kind === 'especial') && Number(i.amount) > 0);
   const monthExps = state.expenses.filter(e => e.month === currentMonth);
+  state.pendingMails = Array.isArray(state.pendingMails) ? state.pendingMails : [];
   payments.forEach(p => {
-    if(!p || !p.id || imported.has(p.id)) return;
+    if(!p || !p.id || imported.has(p.id) || pendingIds.has(p.id) || expenseMailIds.has(p.id)) return;
     if(p.direction === 'in') return;
     if(!inMonthWindow(p.date, currentMonth)) return;
     const hay = ' ' + mailNorm([p.subject, p.merchant, p.hay].filter(Boolean).join(' ')) + ' ';
     if(hay.trim().length < 3) return;
     const ts = Date.parse(p.date);
     const note = (p.merchant || p.subject || 'Pago BancoEstado').slice(0,80);
+    // Solo los gastos fijos/especiales del plan se tachan solos.
+    // Todo lo demás queda pendiente para que la dueña elija grupo y notita.
     const match = candidates.find(it => {
       if(monthExps.some(e => e.category === it.name && (e.auto || e.mailId))) return false;
       return itemKeywords(it.name).some(kw => hay.includes(' ' + kw + ' '));
     });
-    let exp;
     if(match){
-      exp = {
+      const exp = {
         id: uid(), month: currentMonth, category: match.name, icon: match.icon,
-        amount: Number(p.amount), note,
+        amount: Number(p.amount), note: (p.merchant || p.subject || 'Pago BancoEstado').slice(0,80),
         ts: isNaN(ts) ? Date.now() : ts, auto: true, mailId: p.id
       };
+      state.expenses.push(exp);
+      monthExps.push(exp);
+      imported.add(p.id);
+      state.importedMails = state.importedMails || [];
+      state.importedMails.push(p.id);
+      if(state.importedMails.length > 300) state.importedMails = state.importedMails.slice(-300);
       result.marked.push(match.name);
     }else{
-      const grp = inferAutoGroup(p, hay);
-      exp = {
-        id: uid(), month: currentMonth, category: grp.name, icon: grp.icon,
-        amount: Number(p.amount), note,
-        ts: isNaN(ts) ? Date.now() : ts, auto: true, autoGroup: true, mailId: p.id
-      };
-      result.grouped.push(grp.name);
+      state.pendingMails.push({
+        id: p.id,
+        month: currentMonth,
+        date: new Date(isNaN(ts) ? Date.now() : ts).toISOString(),
+        subject: (p.subject || '').slice(0,140),
+        merchant: p.merchant || '',
+        amount: Number(p.amount),
+        type: p.type || 'Pago'
+      });
+      pendingIds.add(p.id);
+      result.pendingAdded += 1;
     }
-    state.expenses.push(exp);
-    monthExps.push(exp);
-    imported.add(p.id);
-    state.importedMails = state.importedMails || [];
-    state.importedMails.push(p.id);
-    if(state.importedMails.length > 300) state.importedMails = state.importedMails.slice(-300);
   });
-  if(result.marked.length || result.grouped.length) save();
+  if(result.marked.length || result.pendingAdded) save();
   return result;
 }
 function mailSyncToast(res){
   const parts = [];
   if(res.marked.length) parts.push(`${Array.from(new Set(res.marked)).join(', ')} ${res.marked.length > 1 ? 'pagados' : 'pagado'} ✓`);
-  if(res.grouped.length){
-    const names = Array.from(new Set(res.grouped));
-    parts.push(`agrupé ${res.grouped.length} gasto${res.grouped.length > 1 ? 's' : ''} (${names.slice(0,3).join(', ')}${names.length > 3 ? '…' : ''})`);
-  }
+  if(res.pendingAdded) parts.push(`${res.pendingAdded} pago${res.pendingAdded > 1 ? 's' : ''} del correo por clasificar 👀`);
   return parts.join(' · ');
 }
 function isMailSheetOpen(){
@@ -1444,7 +1519,7 @@ async function fetchGmailPayments(opts){
     if(!silent) mailShowAll = false;
     const res = autoMatchPayments(payments);
     if(isMailSheetOpen()) renderMailList();
-    if(res.marked.length || res.grouped.length){
+    if(res.marked.length || res.pendingAdded){
       renderAll();
       toast(mailSyncToast(res));
     }
@@ -1471,7 +1546,7 @@ async function loadMailPayments(opts){
     if(!silent) mailShowAll = false;
     const res = autoMatchPayments(lastMailPayments);
     if(isMailSheetOpen()) renderMailList();
-    if(res.marked.length || res.grouped.length){
+    if(res.marked.length || res.pendingAdded){
       renderAll();
       toast(mailSyncToast(res));
     }
@@ -1490,10 +1565,11 @@ function renderMailList(){
   const inWindow = allReady.filter(p => inMonthWindow(p.date, currentMonth));
   const ready = mailShowAll ? allReady : inWindow;
   const imported = new Set(state.importedMails || []);
+  const pendingSet = new Set((state.pendingMails || []).map(x => x.id));
   let html = mailShowAll
-    ? `<p class="hint">Mostrando <b>todos</b> los pagos encontrados en los últimos 45 días. Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`
-    : `<p class="hint">Pagos de tu mes financiero (<b>${fmtDayMonth(win.start)} → ${fmtDayMonth(endDay)}</b>). Toca <b>Anotar</b> para agregarlos con el monto exacto.</p>`;
-  html += `<p class="hint" style="margin-top:4px">Si un pago calza con un gasto fijo o especial de tu plan (ej: Claro), lo anoto y lo tacho solo ✓. Si no calza con nada, lo agrupo solo (Comida extra, Entretención, Transporte, etc.) para que veas dónde se te va la plata.</p>`;
+    ? `<p class="hint">Mostrando <b>todos</b> los pagos encontrados en los últimos 45 días.</p>`
+    : `<p class="hint">Pagos de tu mes financiero (<b>${fmtDayMonth(win.start)} → ${fmtDayMonth(endDay)}</b>).</p>`;
+  html += `<p class="hint" style="margin-top:4px">Si un pago calza con un gasto fijo o especial de tu plan (ej: Claro), lo anoto y lo tacho solo ✓. Los demás quedan en <b>Pagos por clasificar</b> para que tú elijas el grupo y les pongas una notita.</p>`;
   if(!ready.length){
     html += allReady.length
       ? `<div class="empty" style="margin-top:14px">Encontré ${allReady.length} pagos, pero ninguno cae entre el ${fmtDayMonth(win.start)} y el ${fmtDayMonth(endDay)}. Puedes cambiar el inicio del mes en <b>Plan → Tu mes financiero</b> o ver todos los recientes abajo.</div>`
@@ -1501,19 +1577,21 @@ function renderMailList(){
   }else{
     html += `<div id="mailList">` + ready.map((p, idx) => {
       const done = imported.has(p.id);
+      const isPending = !done && pendingSet.has(p.id);
       const linked = state.expenses.find(e => e.mailId === p.id);
       const d = new Date(p.date);
       const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
       const ic = p.type === 'Transferencia' ? '🔁' : (p.type === 'Compra' ? '🛒' : '💳');
+      const btnLabel = done ? '✓ Anotado' : (isPending ? 'Clasificar' : 'Anotar');
       return `<div class="mail-row">
         <span class="cat-icon">${ic}</span>
         <span class="mail-info">
           <span class="mail-sub">${esc(p.subject || 'Correo BancoEstado')}</span>
-          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}${linked ? ' · ✓ ' + esc(linked.category) : ''}</span>
+          <span class="mail-meta">${when}${p.merchant ? ' · ' + esc(p.merchant) : ''}${linked ? ' · ✓ ' + esc(linked.category) : ''}${isPending ? ' · por clasificar' : ''}</span>
         </span>
         <span class="mail-right">
           <span class="mail-amt">${fmt(Number(p.amount))}</span>
-          <button class="mail-add ${done ? 'done' : ''}" data-mail="${idx}" ${done ? 'disabled' : ''}>${done ? '✓ Anotado' : 'Anotar'}</button>
+          <button class="mail-add ${done ? 'done' : ''}" data-mail="${idx}" ${done ? 'disabled' : ''}>${btnLabel}</button>
         </span>
       </div>`;
     }).join('') + `</div>`;
@@ -1533,13 +1611,18 @@ function renderMailList(){
     const p = ready[Number(b.dataset.mail)];
     if(!p) return;
     const ts = Date.parse(p.date);
+    const pend = (state.pendingMails || []).find(x => x.id === p.id);
     closeSheet();
-    openExpenseSheet({
-      amount: Number(p.amount),
-      note: (p.merchant || p.subject || 'Pago BancoEstado').slice(0, 80),
-      mailId: p.id,
-      ts: isNaN(ts) ? undefined : ts
-    });
+    if(pend){
+      openExpenseSheet({ amount: Number(p.amount), note: '', mailId: p.id, pendingId: p.id, ts: isNaN(ts) ? undefined : ts });
+    }else{
+      openExpenseSheet({
+        amount: Number(p.amount),
+        note: (p.merchant || p.subject || 'Pago BancoEstado').slice(0, 80),
+        mailId: p.id,
+        ts: isNaN(ts) ? undefined : ts
+      });
+    }
   }));
 }
 
@@ -1615,6 +1698,14 @@ $$('.bottom-nav button').forEach(b => b.addEventListener('click', () => {
 $('#addExpenseBtn').addEventListener('click', () => openExpenseSheet());
 $('#addIncomeBtn').addEventListener('click', () => openAddPlanSheet('ingreso'));
 $('#mailBtn').addEventListener('click', openMailSheet);
+$('#pendingList').addEventListener('click', e => {
+  const b = e.target.closest('[data-pending]');
+  if(!b) return;
+  const p = (state.pendingMails || []).find(x => x.id === b.dataset.pending);
+  if(!p) return;
+  const ts = Date.parse(p.date);
+  openExpenseSheet({ amount: Number(p.amount), note: '', mailId: p.id, pendingId: p.id, ts: isNaN(ts) ? undefined : ts });
+});
 $('#finStartBtn').addEventListener('click', openFinStartSheet);
 $('#addPlanItemBtn').addEventListener('click', () => openAddPlanSheet('especial'));
 $('#bellBtn').addEventListener('click', openReminderSheet);
