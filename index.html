@@ -464,7 +464,8 @@ function seed(){
       {id:'fx-5', name:'Wom', amount:30000, icon:'📱'},
       {id:'fx-6', name:'Universidad', amount:150000, icon:'🎓'},
       {id:'fx-7', name:'Comida linda', amount:30000, icon:'🐶'},
-      {id:'fx-8', name:'Suscripciones', amount:50000, icon:'📺'}
+      {id:'fx-8', name:'Suscripciones', amount:50000, icon:'📺'},
+      {id:'fx-9', name:'Gas', amount:15000, icon:'🔥'}
     ],
     variable:[
       {id:'vr-1', name:'Comida', amount:350000, icon:'🛒'},
@@ -525,8 +526,8 @@ function seed(){
       {id:'gl-gym', name:'Gym para Mille y yo', icon:'🏋️', target:100000, saved:0, dueMonth:'', done:false, note:'~$100.000 al mes entre los dos. Cuando empiecen, lo pasamos a gasto fijo del plan.'},
       {id:'gl-arriendo', name:'Arriendo nuevo (garantía + comisión)', icon:'🔑', target:1125000, saved:0, dueMonth:'', done:false, note:'Arriendo $450.000 + mes de garantía $450.000 + comisión $225.000 (aprox, 50%). Ajusta los montos a tu caso.'}
     ],
-    // Cada cuántos meses se paga un gasto fijo (ej: luz cada 2 meses desde enero)
-    billing:{'fx-3':{every:2, start:'2027-01'}},
+    // Cada cuántos meses se paga un gasto fijo (ej: luz cada 2 meses desde enero, gas desde marzo)
+    billing:{'fx-3':{every:2, start:'2027-01'}, 'fx-9':{every:2, start:'2027-03'}},
     emergencyFund:0,
     settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, lastOffersSync:0, autoSync:true, billingDefaultDone:true},
     importedMails:[],
@@ -569,6 +570,22 @@ function ensureBilling(st){
     st.settings.billingDefaultDone = true;
     changed = true;
   }
+  if(!st.settings.gasBillDone){
+    // Gas: se paga cada 2 meses desde marzo 2027 (cuenta ~$30.000; ene/feb no toca)
+    st.fixed = Array.isArray(st.fixed) ? st.fixed : [];
+    let gas = st.fixed.find(f => /\bgas\b/i.test(String(f.name || '')));
+    if(!gas){
+      gas = {id:'fx-9', name:'Gas', amount:15000, icon:'🔥'};
+      st.fixed.push(gas);
+      changed = true;
+    }
+    if(!st.billing[gas.id]){
+      st.billing[gas.id] = {every:2, start:'2027-03'};
+      changed = true;
+    }
+    st.settings.gasBillDone = true;
+    changed = true;
+  }
   return changed;
 }
 function loadState(){
@@ -577,10 +594,7 @@ function loadState(){
     if(!raw) return seed();
     const parsed = JSON.parse(raw);
     if(!parsed || parsed.version !== 1) return seed();
-    const st = Object.assign(seed(), parsed, {settings:Object.assign(seed().settings, parsed.settings || {})});
-    migrateAutoGroupedToPending(st);
-    ensureBilling(st);
-    return st;
+    return Object.assign(seed(), parsed, {settings:Object.assign(seed().settings, parsed.settings || {})});
   }catch(err){ return seed(); }
 }
 function save(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(err){} }
@@ -589,7 +603,11 @@ if(!Array.isArray(state.pendingMails)) state.pendingMails = [];
 if(!Array.isArray(state.dismissedMails)) state.dismissedMails = [];
 if(!Array.isArray(state.offers)) state.offers = [];
 if(!Array.isArray(state.goals)) state.goals = [];
-if(migrateFixedAmounts() || migrateAutoGroupedToPending(state) || ensureBilling(state)) save();
+// Corremos todas las migraciones (sin cortocircuito) y guardamos si alguna cambió algo
+const _migFixed = migrateFixedAmounts();
+const _migPending = migrateAutoGroupedToPending(state);
+const _migBilling = ensureBilling(state);
+if(_migFixed || _migPending || _migBilling) save();
 let currentMonth = MONTHS.includes(state.uiMonth) ? state.uiMonth : '2027-01';
 let currentTab = 'resumen';
 
@@ -623,6 +641,7 @@ function paysInMonth(id, key){
   if(!b) return true;
   const idx = MONTHS.indexOf(key);
   const startIdx = MONTHS.indexOf(b.start);
+  if(idx < startIdx) return false; // todavía no empieza a pagarse (ej: gas parte en marzo)
   return (((idx - startIdx) % b.every) + b.every) % b.every === 0;
 }
 function nextPayMonth(key, id){
@@ -640,6 +659,7 @@ function billingPreview(startKey, every){
   const startIdx = Math.max(0, MONTHS.indexOf(startKey));
   const pay = [], skip = [];
   MONTHS.forEach((k, i) => {
+    if(i < startIdx){ skip.push(monthShort(k)); return; }
     const cyc = (((i - startIdx) % every) + every) % every;
     (cyc === 0 ? pay : skip).push(monthShort(k));
   });
@@ -1994,6 +2014,7 @@ const MAIL_SYNONYMS = [
   {keys:['wom'], match:['wom']},
   {keys:['luz','electric'], match:['luz','chilquinta','enel','cge','frontel','saesa','luz osorno','electricidad']},
   {keys:['agua'], match:['agua','aguas andinas','aguas del valle','smapa','esval','essbio','nuevosur']},
+  {keys:['gas'], match:['gas','gasco','metrogas','abastible','lipigas','gasvalpo','gas sur','gasco magallanes','gas natural']},
   {keys:['arriendo'], match:['arriendo','arrendatario']},
   {keys:['universidad'], match:['universidad','andres bello','unab','duoc','usach','puc','u de chile']},
   {keys:['suscripcion'], match:['netflix','spotify','disney','hbo','prime video','youtube premium','crunchyroll']},

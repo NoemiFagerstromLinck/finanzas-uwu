@@ -65,7 +65,7 @@ Usa un pequeño script que vive en **tu propia cuenta de Google** y lee solo los
 - En **¿Cada cuánto se paga?** elige *Cada 2 meses (uno sí, uno no)*, *Cada 3*, *Cada 4* o *Cada 6*.
 - Elige **¿En qué mes te toca pagar?** (ej: Enero 2027) y el monto de la **cuenta completa** cuando toca (ej: $150.000).
 - En los meses que sí toca aparece el gasto con la cuenta completa; en los que no toca **no aparece** en el plan ni en los sobres, y en **Plan** queda una sección **"Este mes no se paga"** con el aviso de cuándo te vuelve a tocar. En Resumen sale el aviso *"Este mes no pagas: 💡 Luz (te toca en Mar)"*.
-- Por defecto **Luz** viene cada 2 meses desde enero 2027 (enero paga, febrero no, marzo paga…), usando $75.000 × 2 = $150.000; puedes cambiar el monto al valor real de tu cuenta o cambiar la frecuencia de cualquier fijo cuando quieras.
+- Por defecto **Luz** viene cada 2 meses desde enero 2027 (enero paga, febrero no, marzo paga…) y **Gas** cada 2 meses desde marzo 2027 (~$30.000 la cuenta; enero y febrero no se paga, marzo sí, mayo sí…). El correo del gas se reconoce con Gasco, Metrogas, Abastible, Lipigas, Gasvalpo, etc. Puedes cambiar montos o frecuencia de cualquier fijo cuando quieras.
 - Si llega un correo de pago de ese gasto en un mes que "no tocaba", la app igual lo detecta y lo anota (y en Plan aparece ✓ Pagado este mes).
 
 ### Ofertas del correo (BancoEstado)
