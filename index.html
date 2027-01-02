@@ -163,6 +163,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .plan-row.paid .cat-icon{filter:grayscale(.35);opacity:.8}
 .plan-row.skipped{opacity:.72}
 .plan-row.skipped.paid{opacity:1}
+.plan-row.checked{background:linear-gradient(0deg, rgba(246,180,50,.07), rgba(246,180,50,.07)), var(--surface)}
+.plan-row.checked .name{text-decoration:line-through;text-decoration-thickness:1.5px;color:var(--muted)}
+.plan-row.checked .kind{color:#8a6d1a;font-weight:700}
+.p-btn.check{background:transparent;border:1.5px solid var(--line);color:var(--muted);font-size:15px}
+.p-btn.check.on{background:var(--mint-soft);border-color:transparent;color:#146B50;font-weight:900}
 /* ofertas del correo */
 .offer-card{padding:13px 14px;background:var(--surface);border-radius:18px;margin-bottom:9px}
 .offer-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
@@ -522,6 +527,7 @@ function seed(){
     pendingMails:[],
     dismissedMails:[],
     offers:[],
+    checks:{},
     goals:[
       {id:'gl-gym', name:'Gym para Mille y yo', icon:'🏋️', target:100000, saved:0, dueMonth:'', done:false, note:'~$100.000 al mes entre los dos. Cuando empiecen, lo pasamos a gasto fijo del plan.'},
       {id:'gl-arriendo', name:'Arriendo nuevo (garantía + comisión)', icon:'🔑', target:1125000, saved:0, dueMonth:'', done:false, note:'Arriendo $450.000 + mes de garantía $450.000 + comisión $225.000 (aprox, 50%). Ajusta los montos a tu caso.'}
@@ -529,7 +535,7 @@ function seed(){
     // Cada cuántos meses se paga un gasto fijo (ej: luz y gas cada 2 meses desde enero)
     billing:{'fx-3':{every:2, start:'2027-01'}, 'fx-9':{every:2, start:'2027-01'}},
     emergencyFund:0,
-    settings:{notif:false, notifTime:'21:00', lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, lastOffersSync:0, autoSync:true, billingDefaultDone:true},
+    settings:{notif:false, notifTime:'21:00', notifPayments:true, lastNotif:'', mailUrl:'', mailToken:'', mailMethod:'', googleEmail:'', googleConnected:false, lastMailSync:0, lastOffersSync:0, autoSync:true, billingDefaultDone:true},
     importedMails:[],
     uiMonth:'2027-01'
   };
@@ -616,6 +622,7 @@ if(!Array.isArray(state.pendingMails)) state.pendingMails = [];
 if(!Array.isArray(state.dismissedMails)) state.dismissedMails = [];
 if(!Array.isArray(state.offers)) state.offers = [];
 if(!Array.isArray(state.goals)) state.goals = [];
+if(!state.checks || typeof state.checks !== 'object') state.checks = {};
 // Corremos todas las migraciones (sin cortocircuito) y guardamos si alguna cambió algo
 const _migFixed = migrateFixedAmounts();
 const _migPending = migrateAutoGroupedToPending(state);
@@ -1109,11 +1116,11 @@ function renderResumen(){
       });
       const groupsList = Object.values(byGroup).sort((a,b) => b.total - a.total);
       groupBlock.hidden = false;
-      groupWrap.innerHTML = groupsList.map(g => `<div class="group-card">
+      groupWrap.innerHTML = groupsList.map(g => `<div class="group-card" data-group="${esc(g.name)}">
         <span class="cat-icon">${g.icon}</span>
         <span class="info">
           <span class="g-name">${esc(g.name)}</span>
-          <span class="g-sub">${g.count} gasto${g.count > 1 ? 's' : ''} del correo</span>
+          <span class="g-sub">${g.count} gasto${g.count > 1 ? 's' : ''} del correo · toca para ver</span>
         </span>
         <span class="g-amt">${fmt(g.total)}</span>
       </div>`).join('');
@@ -1152,6 +1159,7 @@ function renderPlan(){
   $('#finStartLabel').textContent = `Del ${fmtDayMonth(win.start)} al ${fmtDayMonth(endDay)} · toca para cambiar`;
   const kinds = ['ingreso','fijo','variable','especial','ahorro'];
   const monthExps = monthExpenses(currentMonth);
+  const checks = (state.checks && state.checks[currentMonth]) || {};
   let html = '';
   kinds.forEach(kind => {
     const list = items.filter(i => i.kind === kind);
@@ -1161,14 +1169,17 @@ function renderPlan(){
       <h3>${KIND_LABEL[kind]}</h3>
       ${list.map(it => {
         const isPaid = (kind === 'fijo' || kind === 'especial') && isFixedPaidInMonth(it.name, it.amount, monthExps);
+        const isChecked = !!checks[it.id];
+        const canCheck = (kind === 'fijo' || kind === 'especial' || kind === 'variable') && !isPaid;
         const kindTxt = it.kind === 'variable' ? 'Presupuesto del mes' : (it.kind === 'fijo' ? (it.every > 1 ? `Gasto fijo · cada ${it.every} meses (cuenta completa)` : 'Gasto fijo') : (it.kind === 'ingreso' ? 'Ingreso' : (it.kind === 'ahorro' ? 'Apartar este mes' : 'Gasto puntual')));
-        return `<div class="plan-row ${isPaid ? 'paid' : ''}">
+        return `<div class="plan-row ${isPaid ? 'paid' : ''} ${isChecked ? 'checked' : ''}" data-detail="${esc(it.name)}" data-icon="${esc(it.icon)}">
         <span class="cat-icon">${it.icon}</span>
         <span class="info">
           <span class="name">${esc(it.name)}</span>
-          <span class="kind">${isPaid ? '✓ Pagado (detectado en tu correo)' : kindTxt}</span>
+          <span class="kind">${isPaid ? '✓ Pagado (detectado en tu correo)' : (isChecked ? '✓ Listo' : kindTxt)}</span>
         </span>
         <span class="amt">${fmt(it.amount)}</span>
+        ${canCheck ? `<button class="p-btn check ${isChecked ? 'on' : ''}" data-check="${it.id}" aria-label="Marcar como listo">${isChecked ? '✓' : '○'}</button>` : ''}
         <button class="p-btn" data-edit="${it.id}" aria-label="Editar monto">✎</button>
         ${it.source === 'custom' ? `<button class="p-btn del" data-delitem="${it.id}" aria-label="Borrar">✕</button>` : ''}
       </div>`;
@@ -1470,6 +1481,54 @@ function openExpenseSheet(prefill){
   });
 }
 
+function itemChecked(id){
+  return !!(state.checks && state.checks[currentMonth] && state.checks[currentMonth][id]);
+}
+function toggleItemCheck(id){
+  state.checks = state.checks || {};
+  const m = state.checks[currentMonth] || (state.checks[currentMonth] = {});
+  if(m[id]){ delete m[id]; }
+  else{ m[id] = true; }
+  save();
+  renderPlan();
+  renderResumen();
+  toast(m[id] ? 'Marcado como listo ✓' : 'Desmarcado');
+}
+function openCategorySheet(name, icon){
+  const exps = monthExpenses(currentMonth).filter(e => e.category === name).sort((a,b) => b.ts - a.ts);
+  const total = exps.reduce((s,e) => s + e.amount, 0);
+  const ico = icon || (monthData(currentMonth).find(i => i.name === name) || {icon:'💸'}).icon || '💸';
+  openSheet(`${ico} ${name}`, `
+    <p class="hint">${exps.length ? `${exps.length} gasto${exps.length > 1 ? 's' : ''} este mes · total <b>${fmt(total)}</b>` : 'Aún no anotas gastos este mes en este grupo.'}</p>
+    <div id="catDetailList">
+      ${exps.map(e => {
+        const d = new Date(e.ts);
+        const when = isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-CL', {day:'numeric', month:'short'});
+        return `<div class="mov">
+          <span class="mov-icon">${ico}</span>
+          <span class="mov-info">
+            <span class="mov-name">${esc(e.note || name)}</span>
+            <span class="mov-meta">${when}</span>
+          </span>
+          <span class="mov-amount">−${fmt(e.amount)}</span>
+          <button class="mov-del" data-delcat="${e.id}" aria-label="Borrar gasto">✕</button>
+        </div>`;
+      }).join('') || `<div class="empty">Vacío por ahora uwu</div>`}
+    </div>
+    <button class="btn btn-primary" id="catAddBtn" style="margin-top:12px">+ Anotar en este grupo</button>`);
+  $('#catAddBtn').addEventListener('click', () => { closeSheet(); openExpenseSheet({category:name}); });
+  $('#catDetailList').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-delcat]');
+    if(!b) return;
+    const id = b.dataset.delcat;
+    const ex = state.expenses.find(x => x.id === id);
+    if(!ex || !confirm(`¿Borrar el gasto de ${fmt(ex.amount)} en ${name}?`)) return;
+    state.expenses = state.expenses.filter(x => x.id !== id);
+    save(); closeSheet(); renderAll();
+    toast('Gasto borrado');
+  });
+}
+
 function openAddPlanSheet(kindPreset){
   const kinds = [
     {v:'especial', l:'Gasto especial'},
@@ -1626,12 +1685,14 @@ function openReminderSheet(){
     <div class="field"><label>Estado</label><p style="margin:0;font-weight:700;font-size:14px">${status}</p></div>
     <div class="field"><label for="notifTime">Hora del recordatorio</label><input id="notifTime" type="time" value="${esc(s.notifTime || '21:00')}"></div>
     <div class="field"><label for="notifTime"><input type="checkbox" id="notifOn" ${s.notif ? 'checked' : ''} style="width:auto;margin-right:8px;vertical-align:-1px">Quiero mi recordatorio diario uwu</label></div>
+    <div class="field"><label for="notifPayments"><input type="checkbox" id="notifPayments" ${s.notifPayments !== false ? 'checked' : ''} style="width:auto;margin-right:8px;vertical-align:-1px">Avisarme cuando llegan pagos nuevos (y cuánto me queda)</label></div>
     <button class="btn btn-primary" id="saveReminder">Guardar recordatorio</button>
     <div class="sheet-row"><button class="btn btn-ghost" id="testNotif" type="button">Probar notificación</button></div>
     <p class="hint" style="margin-top:14px">Tus datos quedan guardados solo en este dispositivo (localStorage). Si borras los datos del navegador, se borran.</p>
   `);
   $('#saveReminder').addEventListener('click', async () => {
     state.settings.notifTime = $('#notifTime').value || '21:00';
+    state.settings.notifPayments = $('#notifPayments').checked;
     const want = $('#notifOn').checked;
     if(want){
       if(!supported){ toast('Este navegador no soporta notificaciones'); return; }
@@ -1659,6 +1720,16 @@ async function showNotif(title, body){
     }
   }catch(err){}
   try{ new Notification(title, {body}); }catch(err){}
+}
+function notifyPayments(res){
+  if(!state.settings.notifPayments) return;
+  if(!('Notification' in window) || Notification.permission !== 'granted') return;
+  const parts = [];
+  if(res.marked && res.marked.length) parts.push(`${Array.from(new Set(res.marked)).join(', ')} pagado ✓`);
+  if(res.pendingAdded) parts.push(`${res.pendingAdded} pago${res.pendingAdded > 1 ? 's' : ''} por clasificar 👀`);
+  if(!parts.length) return;
+  parts.push(`Te quedan ${fmt(monthTotals(currentMonth).left)} este mes`);
+  showNotif('Llegaron pagos del correo', parts.join(' · '));
 }
 function todayKey(){
   const d = new Date();
@@ -2458,6 +2529,7 @@ async function fetchGmailPayments(opts){
     if(res.marked.length || res.pendingAdded){
       renderAll();
       toast(mailSyncToast(res));
+      notifyPayments(res);
     }
     if(!state.settings.googleEmail) rememberGoogleEmail();
     // Buscamos también ofertas de BancoEstado (sin bloquear la lista de pagos)
@@ -2487,6 +2559,7 @@ async function loadMailPayments(opts){
     if(res.marked.length || res.pendingAdded){
       renderAll();
       toast(mailSyncToast(res));
+      notifyPayments(res);
     }
   }catch(err){
     if(silent) return;
@@ -2721,7 +2794,11 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape') closeSheet();
 
 $('#categories').addEventListener('click', e => {
   const btn = e.target.closest('[data-cat]');
-  if(btn) openExpenseSheet({category: btn.dataset.cat});
+  if(btn) openCategorySheet(btn.dataset.cat);
+});
+$('#autoGroups').addEventListener('click', e => {
+  const c = e.target.closest('[data-group]');
+  if(c) openCategorySheet(c.dataset.group);
 });
 $('#movements').addEventListener('click', e => {
   const btn = e.target.closest('[data-del]');
@@ -2744,7 +2821,12 @@ $('#planGroups').addEventListener('click', e => {
       removeCustomItem(del.dataset.delitem);
       save(); renderAll(); toast('Quitado del plan');
     }
+    return;
   }
+  const chk = e.target.closest('[data-check]');
+  if(chk){ toggleItemCheck(chk.dataset.check); return; }
+  const det = e.target.closest('[data-detail]');
+  if(det){ openCategorySheet(det.dataset.detail, det.dataset.icon); }
 });
 
 // fondo de emergencia
